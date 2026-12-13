@@ -157,25 +157,45 @@ class SQLiteStore:
                 connection.close()
 
     def save_experiment(self, experiment: dict) -> dict:
-        """Persist a completed backtest and its immutable reproducibility metadata."""
+        """Persist one completed research experiment."""
+        return self.save_experiments([experiment])[0]
+
+    def save_experiments(self, experiments: list[dict]) -> list[dict]:
+        """Persist a batch atomically; reject malformed records before opening a transaction."""
         import json
+
+        if not isinstance(experiments, list) or not experiments:
+            raise ValueError("experiments must be a non-empty list")
+        rows = []
+        required = {"id", "created_at", "market", "symbol", "strategy", "dataset_sha256"}
+        for experiment in experiments:
+            if not isinstance(experiment, dict) or not required.issubset(experiment):
+                raise ValueError("Each experiment must include its complete registry identity")
+            payload = json.dumps(
+                experiment, sort_keys=True, separators=(",", ":"), allow_nan=False
+            )
+            rows.append((
+                experiment["id"], experiment["created_at"], experiment["market"],
+                experiment["symbol"], experiment["strategy"],
+                experiment["dataset_sha256"], payload,
+            ))
 
         connection = self._connect()
         try:
-            connection.execute(
+            connection.executemany(
                 """INSERT INTO experiment_runs(id, created_at, market, symbol,
                    strategy, dataset_sha256, payload) VALUES (?, ?, ?, ?, ?, ?, ?)
                    ON CONFLICT(id) DO NOTHING""",
-                (experiment["id"], experiment["created_at"], experiment["market"],
-                 experiment["symbol"], experiment["strategy"],
-                 experiment["dataset_sha256"],
-                 json.dumps(experiment, sort_keys=True, separators=(",", ":"))),
+                rows,
             )
             connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
         finally:
             if self._memory_connection is None:
                 connection.close()
-        return experiment
+        return experiments
 
     def get_experiment(self, experiment_id: str) -> dict | None:
         import json
