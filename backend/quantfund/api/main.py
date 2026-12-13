@@ -121,6 +121,34 @@ def research_swing(frames: dict[str, list[dict]]):
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
+@app.post("/api/backtest")
+def backtest(payload: dict):
+    """Run a historical simulation on caller-supplied OHLCV bars; never places orders."""
+    import pandas as pd
+    from ..backtesting import run_backtest
+
+    rows = payload.get("bars")
+    if not isinstance(rows, list) or not rows:
+        raise HTTPException(status_code=422, detail="bars must be a non-empty list")
+    try:
+        frame = pd.DataFrame(rows)
+        if "timestamp" not in frame:
+            raise ValueError("Each bar requires a timestamp")
+        frame.index = pd.to_datetime(frame.pop("timestamp"), utc=True)
+        parameters = payload.get("parameters", {})
+        if not isinstance(parameters, dict):
+            raise ValueError("parameters must be an object")
+        allowed = {"signal_column", "initial_equity", "risk_fraction",
+                   "max_notional_fraction", "stop_pct", "target_pct",
+                   "fee_bps", "slippage_bps"}
+        unknown = set(parameters) - allowed
+        if unknown:
+            raise ValueError(f"Unknown backtest parameters: {sorted(unknown)}")
+        return run_backtest(frame, **parameters)
+    except (ValueError, TypeError, KeyError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
 @app.get("/api/status")
 def status():
     return {
