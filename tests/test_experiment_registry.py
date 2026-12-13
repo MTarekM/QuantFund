@@ -40,7 +40,7 @@ def sample_experiment(frame=None):
 def test_dataset_fingerprint_is_stable_and_sensitive_to_bar_changes():
     frame = sample_frame()
     assert dataset_fingerprint(frame) == dataset_fingerprint(frame.copy())
-    changed = frame.copy()
+    changed = frame.astype(float).copy()
     changed.loc[changed.index[-1], "Close"] += 0.01
     assert dataset_fingerprint(frame) != dataset_fingerprint(changed)
 
