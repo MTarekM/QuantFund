@@ -7,14 +7,16 @@ from ..models import AgentTask, PaperOrder, ResearchProposal, TaskStatus
 from ..paper_broker import PaperBroker
 from ..risk import RiskManager
 from ..workflow import ResearchOrchestrator
+from ..config import settings
+from ..storage import SQLiteStore
 
 app = FastAPI(title="QuantFund", version="0.1.0",
               description="Governed multi-agent quantitative research and paper trading. No live execution.")
 registry = AgentRegistry()
-orchestrator = ResearchOrchestrator()
+store = SQLiteStore(settings.database_url)
+orchestrator = ResearchOrchestrator(store=store)
 risk_manager = RiskManager()
 paper_broker = PaperBroker()
-paper_orders: list[PaperOrder] = []
 
 app.mount("/static", StaticFiles(directory="web"), name="static")
 
@@ -36,7 +38,7 @@ def agents():
 
 @app.get("/api/tasks")
 def tasks():
-    return list(orchestrator.tasks.values())
+    return store.list_tasks()
 
 
 @app.post("/api/tasks", response_model=AgentTask)
@@ -68,6 +70,7 @@ def review_task(task_id: str, decision: str):
         raise HTTPException(status_code=409, detail="Task is not awaiting review")
     task.status = TaskStatus.APPROVED if decision == "approve" else TaskStatus.REJECTED
     task.audit.append({"event": f"human_{decision}"})
+    store.save_task(task)
     return task
 
 
@@ -89,13 +92,13 @@ def create_paper_order(proposal: ResearchProposal, equity: float = 100_000,
         order = paper_broker.submit(proposal, quantity)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    paper_orders.append(order)
+    store.save_order(order)
     return order
 
 
 @app.get("/api/paper/orders")
 def list_paper_orders():
-    return paper_orders
+    return store.list_orders()
 
 
 @app.post("/api/research/swing")
@@ -181,6 +184,7 @@ def status():
         "mode": "paper_only",
         "live_execution": False,
         "agent_count": len(registry.list()),
-        "task_count": len(orchestrator.tasks),
-        "paper_order_count": len(paper_orders),
+        "task_count": len(store.list_tasks()),
+        "paper_order_count": len(store.list_orders()),
+        "persistence": "sqlite",
     }
