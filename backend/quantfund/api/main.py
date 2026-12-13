@@ -969,6 +969,11 @@ def replay_experiment(experiment_id: str):
         definition = strategy_registry.get(strategy_id)
         if definition.version != original.get("strategy_version"):
             raise HTTPException(status_code=409, detail="Registered strategy version differs from the original experiment")
+        import os
+        current_code_version = os.getenv("QUANTFUND_CODE_VERSION", "unknown")
+        original_code_version = original.get("code_version", "unknown")
+        if original_code_version not in {"unknown", current_code_version}:
+            raise HTTPException(status_code=409, detail="Code version differs from the original experiment")
         parameters = original.get("parameters", {})
         if not isinstance(parameters, dict):
             raise ValueError("Original experiment parameters are invalid")
@@ -1017,6 +1022,8 @@ def replay_experiment(experiment_id: str):
         )
         replay["evaluation_mode"] = evaluation_mode
         replay["parent_experiment_id"] = experiment_id
+        replay["code_version_match"] = original_code_version == current_code_version
+        replay["code_version_verified"] = current_code_version != "unknown"
         replay["provenance_status"] = original.get("provenance_status", "unverified_user_supplied")
         return store.save_experiment(replay)
     except HTTPException:
