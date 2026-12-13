@@ -17,7 +17,8 @@ Open `http://127.0.0.1:8000`. The dashboard prompts for the API key and exchange
 
 ## Operations
 
-- Health check: `GET /health` (public, no sensitive configuration).
+- Liveness: `GET /health` (public, no sensitive configuration).
+- Readiness: `GET /ready` checks that all SQLite research stores are queryable; Compose uses this for container health.
 - API docs: `http://127.0.0.1:8000/docs`.
 - Persistent SQLite data: named volume `quantfund-data`, mounted at `/data`.
 - Logs: `docker compose logs -f quantfund`.
