@@ -944,6 +944,85 @@ def get_strategy_sweep(research_batch_id: str):
     }
 
 
+@app.post("/api/experiments/{experiment_id}/replay")
+def replay_experiment(experiment_id: str):
+    """Re-run a registered-strategy experiment against its exact persisted dataset."""
+    import pandas as pd
+
+    original = store.get_experiment(experiment_id)
+    if original is None:
+        raise HTTPException(status_code=404, detail="Experiment not found")
+    dataset_id = original.get("dataset_id")
+    if not dataset_id:
+        raise HTTPException(status_code=409, detail="Experiment has no persisted dataset reference")
+    dataset = store.get_dataset(dataset_id)
+    if dataset is None:
+        raise HTTPException(status_code=409, detail="Referenced dataset is unavailable")
+    try:
+        frame = pd.DataFrame(dataset["bars"])
+        frame.index = parse_timestamps_utc(frame.pop("timestamp"))
+        if dataset.get("dataset_sha256") != original.get("dataset_sha256"):
+            raise HTTPException(status_code=409, detail="Dataset fingerprint no longer matches the original experiment")
+        strategy_id = original["strategy"]
+        definition = strategy_registry.get(strategy_id)
+        if definition.version != original.get("strategy_version"):
+            raise HTTPException(status_code=409, detail="Registered strategy version differs from the original experiment")
+        parameters = original.get("parameters", {})
+        if not isinstance(parameters, dict):
+            raise ValueError("Original experiment parameters are invalid")
+        strategy_parameters = parameters.get("strategy_parameters", {})
+        backtest_parameters = parameters.get("backtest_parameters", {})
+        train_size = parameters["train_size"]
+        test_size = parameters["test_size"]
+        step_size = parameters.get("step_size")
+        holdout_size = parameters.get("holdout_size")
+        if holdout_size is not None:
+            result = evaluate_with_untouched_holdout(
+                frame,
+                registry=strategy_registry,
+                strategy_id=strategy_id,
+                strategy_parameters=strategy_parameters,
+                development_train_size=train_size,
+                development_test_size=test_size,
+                development_step_size=step_size,
+                holdout_size=holdout_size,
+                backtest_parameters=backtest_parameters,
+            )
+            evaluation_mode = "walk_forward_plus_untouched_holdout"
+        else:
+            result = evaluate_registered_strategy(
+                frame,
+                registry=strategy_registry,
+                strategy_id=strategy_id,
+                strategy_parameters=strategy_parameters,
+                train_size=train_size,
+                test_size=test_size,
+                step_size=step_size,
+                backtest_parameters=backtest_parameters,
+            )
+            evaluation_mode = "walk_forward"
+        replay = build_experiment_record(
+            frame=frame,
+            result=result,
+            market=original["market"],
+            symbol=original["symbol"],
+            timeframe=original["timeframe"],
+            strategy=strategy_id,
+            strategy_version=definition.version,
+            parameters=parameters,
+            dataset_id=dataset_id,
+            provider=original.get("provider_label"),
+        )
+        replay["evaluation_mode"] = evaluation_mode
+        replay["parent_experiment_id"] = experiment_id
+        replay["provenance_status"] = original.get("provenance_status", "unverified_user_supplied")
+        return store.save_experiment(replay)
+    except HTTPException:
+        raise
+    except (ValueError, TypeError, KeyError) as exc:
+        raise HTTPException(status_code=409, detail=f"Experiment replay failed: {exc}") from exc
+
+
 @app.get("/api/experiments/{experiment_id}")
 def get_experiment(experiment_id: str):
     experiment = store.get_experiment(experiment_id)
