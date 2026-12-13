@@ -47,7 +47,11 @@ def backup_sqlite(database_url: str, destination: str | Path) -> dict:
         source_connection.close()
 
     os.replace(temporary_path, destination_path)
-    digest = hashlib.sha256(destination_path.read_bytes()).hexdigest()
+    hasher = hashlib.sha256()
+    with destination_path.open("rb") as backup_file:
+        for chunk in iter(lambda: backup_file.read(1024 * 1024), b""):
+            hasher.update(chunk)
+    digest = hasher.hexdigest()
     return {
         "destination": str(destination_path),
         "size_bytes": destination_path.stat().st_size,
