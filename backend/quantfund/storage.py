@@ -66,6 +66,21 @@ class SQLiteStore:
                 )
             """)
             connection.execute("""
+                CREATE TABLE IF NOT EXISTS agent_runs (
+                    id TEXT PRIMARY KEY,
+                    agent_id TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    request_sha256 TEXT,
+                    response_sha256 TEXT,
+                    payload TEXT NOT NULL
+                )
+            """)
+            connection.execute("""
+                CREATE INDEX IF NOT EXISTS idx_agent_runs_created
+                ON agent_runs(created_at DESC)
+            """)
+            connection.execute("""
                 CREATE TABLE IF NOT EXISTS experiment_runs (
                     id TEXT PRIMARY KEY,
                     created_at TEXT NOT NULL,
@@ -164,6 +179,59 @@ class SQLiteStore:
                 "SELECT payload FROM paper_orders ORDER BY created_at DESC, id"
             ).fetchall()
             return [PaperOrder.model_validate_json(row["payload"]) for row in rows]
+        finally:
+            if self._memory_connection is None:
+                connection.close()
+
+    def save_agent_run(self, run: dict) -> dict:
+        """Persist one specialist analysis result or provider failure."""
+        import json
+
+        required = {"id", "agent_id", "created_at", "status", "analysis_mode"}
+        if not isinstance(run, dict) or not required.issubset(run):
+            raise ValueError("Agent run is missing required audit fields")
+        payload = json.dumps(run, sort_keys=True, separators=(",", ":"), allow_nan=False)
+        connection = self._connect()
+        try:
+            connection.execute(
+                """INSERT INTO agent_runs(id, agent_id, created_at, status,
+                   request_sha256, response_sha256, payload)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(id) DO NOTHING""",
+                (run["id"], run["agent_id"], run["created_at"], run["status"],
+                 run.get("request_sha256"), run.get("response_sha256"), payload),
+            )
+            connection.commit()
+        finally:
+            if self._memory_connection is None:
+                connection.close()
+        return run
+
+    def get_agent_run(self, run_id: str) -> dict | None:
+        import json
+
+        connection = self._connect()
+        try:
+            row = connection.execute(
+                "SELECT payload FROM agent_runs WHERE id=?", (run_id,)
+            ).fetchone()
+            return json.loads(row["payload"]) if row else None
+        finally:
+            if self._memory_connection is None:
+                connection.close()
+
+    def list_agent_runs(self, limit: int = 100) -> list[dict]:
+        import json
+
+        if not 1 <= limit <= 500:
+            raise ValueError("limit must be between 1 and 500")
+        connection = self._connect()
+        try:
+            rows = connection.execute(
+                "SELECT payload FROM agent_runs ORDER BY created_at DESC, id DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+            return [json.loads(row["payload"]) for row in rows]
         finally:
             if self._memory_connection is None:
                 connection.close()
