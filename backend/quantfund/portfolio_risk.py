@@ -28,7 +28,10 @@ def analyze_portfolio_risk(
     symbols = list(frames)
     if len(symbols) > 25 or len(set(symbols)) != len(symbols):
         raise ValueError("Provide between 1 and 25 unique symbols")
-    if isinstance(initial_equity, bool) or not math.isfinite(float(initial_equity)) or initial_equity <= 0:
+    if isinstance(initial_equity, (bool, np.bool_)) or not isinstance(initial_equity, (int, float, np.integer, np.floating)):
+        raise ValueError("initial_equity must be numeric")
+    initial_equity = float(initial_equity)
+    if not math.isfinite(initial_equity) or initial_equity <= 0:
         raise ValueError("initial_equity must be a finite positive number")
     if isinstance(periods_per_year, bool) or not isinstance(periods_per_year, int) or periods_per_year < 1:
         raise ValueError("periods_per_year must be a positive integer")
@@ -49,7 +52,7 @@ def analyze_portfolio_risk(
             raise ValueError(f"{symbol} close prices must be finite and positive")
         close_series[symbol] = close
 
-    prices = pd.concat(close_series.values(), axis=1, join="inner").dropna()
+    prices = pd.concat(list(close_series.values()), axis=1, join="inner").dropna()
     prices = prices.sort_index()
     if len(prices) < 31:
         raise ValueError("At least 31 synchronized daily closes are required for risk analysis")
@@ -71,6 +74,7 @@ def analyze_portfolio_risk(
     total_weight = sum(target_weights.values())
     if total_weight <= 0 or total_weight > 1.0 + 1e-9:
         raise ValueError("Long-only weights must sum to a value greater than 0 and no more than 1")
+    total_weight = min(total_weight, 1.0)
 
     asset_returns = prices.pct_change(fill_method=None).dropna()
     weight_series = pd.Series(target_weights, dtype=float)
