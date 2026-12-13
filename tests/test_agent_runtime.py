@@ -29,6 +29,7 @@ class FakeProvider:
     def __init__(self, output=None):
         self.output = VALID_OUTPUT if output is None else output
         self.last_call = None
+        self.calls = []
 
     def generate_json(self, *, system_prompt, user_payload, schema):
         self.last_call = {
@@ -36,6 +37,7 @@ class FakeProvider:
             "user_payload": user_payload,
             "schema": schema,
         }
+        self.calls.append(self.last_call)
         return self.output
 
 
@@ -213,3 +215,89 @@ def test_failed_llm_provider_call_is_audited(monkeypatch):
     assert records[0]["status"] == "failed"
     assert records[0]["agent_id"] == "cro"
     assert records[0]["execution_authority"] == "none"
+
+
+def test_agent_panel_runs_cro_review_and_cio_synthesis_last():
+    provider = FakeProvider()
+    panel = AgentRuntime(AgentRegistry(), provider).run_panel(
+        "Review this strategy evidence.", {"dataset": "unverified"},
+    )
+    assert len(panel["reviews"]) == 6
+    assert panel["participants"][-2:] == ["cro", "cio"]
+    assert panel["cro_review"]["agent_result"]["agent_id"] == "cro"
+    assert panel["cio_synthesis"]["agent_result"]["agent_id"] == "cio"
+    assert panel["governance"]["cro_review_included"] is True
+    assert panel["execution_authority"] == "none"
+    assert len(provider.calls) == 6
+    assert "prior_reviews" in provider.calls[-1]["user_payload"]["context"]
+
+
+def test_agent_panel_requires_cro_and_final_cio_and_rejects_bad_participants():
+    runtime = AgentRuntime(AgentRegistry(), FakeProvider())
+    with pytest.raises(ValueError, match="CRO"):
+        runtime.run_panel("Review", {}, participants=["quant_researcher", "technical_analyst", "cio"])
+    with pytest.raises(ValueError, match="agent ID string"):
+        runtime.run_panel("Review", {}, participants=["cro", "cio", {}])
+
+
+def test_agent_panel_failure_preserves_completed_reviews():
+    class FailingProvider(FakeProvider):
+        def generate_json(self, **kwargs):
+            if len(self.calls) == 2:
+                raise LLMProviderError("provider timeout")
+            return super().generate_json(**kwargs)
+
+    from quantfund.agent_runtime import AgentPanelError
+
+    runtime = AgentRuntime(AgentRegistry(), FailingProvider())
+    with pytest.raises(AgentPanelError) as error:
+        runtime.run_panel("Review", {})
+    assert len(error.value.partial_results) == 1
+    assert error.value.failed_agent_id == "quant_researcher"
+
+
+def test_agent_panel_api_persists_all_reviews(monkeypatch):
+    from fastapi.testclient import TestClient
+    from quantfund import storage
+    from quantfund.api import main
+
+    monkeypatch.setattr(main, "store", storage.SQLiteStore("sqlite:///:memory:"))
+    monkeypatch.setattr(main, "agent_runtime", AgentRuntime(main.registry, FakeProvider()))
+    client = TestClient(main.app)
+    response = client.post("/api/agent-panels", json={
+        "question": "Challenge the proposed swing strategy.",
+        "context": {"data_status": "unverified"},
+    })
+    assert response.status_code == 200, response.text
+    panel = response.json()
+    assert len(panel["reviews"]) == 6
+    retrieved = client.get(f"/api/agent-panels/{panel['panel_id']}")
+    assert retrieved.status_code == 200
+    assert retrieved.json()["run_count"] == 6
+    assert {run["agent_id"] for run in retrieved.json()["runs"]} == set(panel["participants"])
+
+
+def test_agent_panel_api_records_partial_failure(monkeypatch):
+    from fastapi.testclient import TestClient
+    from quantfund import storage
+    from quantfund.api import main
+
+    class FailingProvider(FakeProvider):
+        def generate_json(self, **kwargs):
+            if len(self.calls) == 1:
+                raise LLMProviderError("provider unavailable")
+            return super().generate_json(**kwargs)
+
+    monkeypatch.setattr(main, "store", storage.SQLiteStore("sqlite:///:memory:"))
+    monkeypatch.setattr(main, "agent_runtime", AgentRuntime(main.registry, FailingProvider()))
+    client = TestClient(main.app)
+    response = client.post("/api/agent-panels", json={
+        "question": "Review this evidence.",
+        "context": {},
+    })
+    assert response.status_code == 503
+    detail = response.json()["detail"]
+    assert detail["completed_reviews"] == 0
+    records = client.get(f"/api/agent-panels/{detail['panel_id']}").json()["runs"]
+    assert len(records) == 1
+    assert records[0]["status"] == "failed"
