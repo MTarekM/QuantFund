@@ -1,3 +1,4 @@
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -71,3 +72,19 @@ def test_walk_forward_rejects_signal_leakage_contract_violations():
 def test_walk_forward_requires_data_after_initial_training_window():
     with pytest.raises(ValueError, match="at least one test bar"):
         walk_forward_backtest(sample_bars(4), lambda history: 0, train_size=4, test_size=2)
+
+
+
+def test_walk_forward_accepts_numpy_integer_signals():
+    result = walk_forward_backtest(
+        sample_bars(), lambda history: np.int64(0),
+        train_size=4, test_size=2,
+    )
+    assert result["fold_count"] == 3
+
+
+def test_walk_forward_rejects_timezone_naive_timestamps():
+    frame = sample_bars()
+    frame.index = frame.index.tz_localize(None)
+    with pytest.raises(ValueError, match="timezone-aware"):
+        walk_forward_backtest(frame, lambda history: 0, train_size=4, test_size=2)
