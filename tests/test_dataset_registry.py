@@ -242,3 +242,25 @@ def test_registered_strategy_experiment_replays_against_exact_dataset(monkeypatc
     assert record["dataset_id"] == dataset["id"]
     assert record["strategy_version"] == original["strategy_version"]
     assert record["execution_authority"] == "none"
+
+
+def test_experiment_replay_rejects_known_code_version_mismatch(monkeypatch):
+    from fastapi.testclient import TestClient
+    from quantfund import storage
+    from quantfund.api import main
+
+    monkeypatch.setattr(main, "store", storage.SQLiteStore("sqlite:///:memory:"))
+    monkeypatch.setenv("QUANTFUND_CODE_VERSION", "commit-a")
+    client = TestClient(main.app)
+    dataset = client.post("/api/datasets", json={
+        "market": "US", "symbol": "TEST", "timeframe": "1d",
+        "bars": rows_from_frame(sample_bars()),
+    }).json()
+    original = client.post("/api/strategy-evaluations", json={
+        "dataset_id": dataset["id"], "strategy_id": "ema_momentum",
+        "train_size": 100, "test_size": 40,
+    }).json()
+    monkeypatch.setenv("QUANTFUND_CODE_VERSION", "commit-b")
+    replay = client.post(f"/api/experiments/{original['id']}/replay")
+    assert replay.status_code == 409
+    assert "Code version differs" in replay.text
