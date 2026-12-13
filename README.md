@@ -36,7 +36,7 @@ Agents produce structured proposals and evidence. They do not receive authority 
 - **API:** FastAPI service under `backend/quantfund/api`.
 - **Agent layer:** isolated role implementations under `backend/quantfund/agents`.
 - **Orchestration:** deterministic workflow state machine; LLM providers can be added behind an explicit interface.
-- **Research:** causal OHLCV features, multi-timeframe hypotheses, a conservative OHLCV backtester, and a provenance-aware market-data adapter contract with structural quality checks. Backtest runs can be registered with strategy/version metadata, an ordered OHLCV SHA-256 fingerprint, parameters, metrics and a full trade ledger. A reviewed strategy registry exposes three baseline strategies, and a walk-forward evaluation API compares them with flat and long-only buy-and-hold fold references.
+- **Research:** causal OHLCV features, multi-timeframe hypotheses, a conservative OHLCV backtester, and a provenance-aware market-data adapter contract with structural quality checks. Backtest runs can be registered with strategy/version metadata, an ordered OHLCV SHA-256 fingerprint, parameters, metrics and a full trade ledger. A reviewed strategy registry exposes three baseline strategies, a walk-forward evaluation API supports an untouched final holdout, and a batch sweep evaluates all registered strategies on identical splits with linked experiment records and no automatic winner selection.
 - **Risk:** independent pre-trade and portfolio constraints.
 - **Paper broker:** simulated orders and fills only.
 - **Storage:** SQLite persists research tasks, task audit history and simulated paper orders across API restarts. PostgreSQL and multi-process concurrency are future deployment work.
