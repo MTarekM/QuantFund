@@ -41,6 +41,7 @@ class DataManifest:
     licence_status: str
     retrieved_at: str
     provenance_verified: bool = False
+    source_timezone_name: str = "explicit_offsets"
 
 
 class MarketDataAdapter(Protocol):
@@ -66,7 +67,7 @@ class SuppliedBarsAdapter:
         )
 
     def load(self, rows: list[dict], market: Market, symbol: str,
-             timeframe: Timeframe) -> tuple[pd.DataFrame, DataManifest]:
+             timeframe: Timeframe, source_timezone_name: str = "explicit_offsets") -> tuple[pd.DataFrame, DataManifest]:
         if not rows:
             raise ValueError("At least one OHLCV bar is required")
         frame = pd.DataFrame(rows)
@@ -86,6 +87,7 @@ class SuppliedBarsAdapter:
             licence_status="not_asserted",
             retrieved_at=datetime.now(timezone.utc).isoformat(),
             provenance_verified=False,
+            source_timezone_name=source_timezone_name,
         )
         return frame, manifest
 
