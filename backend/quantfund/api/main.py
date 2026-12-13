@@ -869,6 +869,7 @@ def run_strategy_sweep(payload: dict):
 def status():
     return {
         "product": "QuantFund",
+        "code_version": settings.code_version or "unknown",
         "markets": ["EGX", "US"],
         "timeframes": ["15m", "4h", "1d"],
         "mode": "paper_only",
