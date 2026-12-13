@@ -63,6 +63,7 @@ def test_dataset_api_persists_and_reuses_dataset_for_sweep(monkeypatch):
     dataset = saved.json()
     assert dataset["row_count"] == 240
     assert dataset["provenance_status"] == "unverified_user_supplied"
+    assert dataset["manifest"]["source_timezone_name"] == "UTC"
     assert "bars" not in dataset
     assert len(client.get(f"/api/datasets/{dataset['id']}/bars").json()["bars"]) == 240
     sweep = client.post("/api/strategy-sweep", json={
@@ -167,6 +168,7 @@ def test_csv_dataset_import_localizes_explicit_timezone_and_normalizes_utc(monke
     )
     assert response.status_code == 200, response.text
     dataset = response.json()
+    assert dataset["manifest"]["source_timezone_name"] == "Africa/Cairo"
     bars = client.get(f"/api/datasets/{dataset['id']}/bars").json()["bars"]
     assert bars[0]["timestamp"] == "2025-01-01T08:00:00+00:00"
 
