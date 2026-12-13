@@ -201,3 +201,21 @@ def test_agent_run_schema_migrates_to_panel_id(tmp_path):
     }
     store.save_agent_run(record)
     assert store.list_agent_runs_by_panel("panel-1") == [record]
+
+
+def test_dataset_persists_across_store_recreation(tmp_path):
+    url = f"sqlite:///{tmp_path / 'datasets.db'}"
+    first = SQLiteStore(url)
+    dataset = {
+        "id": "dataset-1",
+        "created_at": "2026-12-13T00:00:00+00:00",
+        "market": "EGX",
+        "symbol": "COMI",
+        "timeframe": "1d",
+        "dataset_sha256": "c" * 64,
+        "bars": [{"timestamp": "2026-01-01T00:00:00+00:00"}],
+    }
+    first.save_dataset(dataset)
+    second = SQLiteStore(url)
+    assert second.get_dataset("dataset-1") == dataset
+    assert second.list_datasets()[0]["id"] == "dataset-1"
