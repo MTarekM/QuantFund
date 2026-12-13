@@ -16,6 +16,7 @@ QuantFund includes a historical, long-only portfolio risk analyzer for synchroni
 
 - Supply 1–25 persisted dataset IDs.
 - Every dataset must be daily (`1d`), and only one dataset per symbol is allowed.
+- All datasets must belong to the same market. EGX/EGP and US/USD portfolios cannot be combined until an explicit FX conversion series and base-currency policy are implemented.
 - At least 31 synchronized daily closes are required; dates are inner-joined, never forward-filled.
 - Weights must name every supplied symbol, be non-negative and sum to no more than 1.0. Unallocated weight is cash with zero return. If omitted, weights are equal.
 - Weights are reset to target at each close (daily rebalancing).
