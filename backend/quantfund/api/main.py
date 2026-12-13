@@ -726,6 +726,9 @@ def create_portfolio_risk_analysis(payload: dict):
             frames[symbol] = frame
             datasets[symbol] = dataset
 
+        markets = {dataset["market"] for dataset in datasets.values()}
+        if len(markets) != 1:
+            raise ValueError("Cross-market portfolios require explicit FX conversion; analyze one market at a time")
         weights = payload.get("weights")
         initial_equity = payload.get("initial_equity", 100_000.0)
         result = analyze_portfolio_risk(
