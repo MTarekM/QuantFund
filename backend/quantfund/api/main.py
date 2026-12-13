@@ -965,6 +965,8 @@ def replay_experiment(experiment_id: str):
         frame.index = parse_timestamps_utc(frame.pop("timestamp"))
         if dataset.get("dataset_sha256") != original.get("dataset_sha256"):
             raise HTTPException(status_code=409, detail="Dataset fingerprint no longer matches the original experiment")
+        if any(dataset.get(key) != original.get(key) for key in ("market", "symbol", "timeframe")):
+            raise HTTPException(status_code=409, detail="Dataset market metadata differs from the original experiment")
         strategy_id = original["strategy"]
         definition = strategy_registry.get(strategy_id)
         if definition.version != original.get("strategy_version"):
