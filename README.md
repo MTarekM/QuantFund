@@ -39,7 +39,7 @@ Agents produce structured proposals and evidence. They do not receive authority 
 - **Research:** causal OHLCV features, multi-timeframe hypotheses, a conservative OHLCV backtester, and a provenance-aware market-data adapter contract with structural quality checks.
 - **Risk:** independent pre-trade and portfolio constraints.
 - **Paper broker:** simulated orders and fills only.
-- **Storage:** task and paper-order state is currently in memory; durable SQLite persistence is a next-stage requirement.
+- **Storage:** SQLite persists research tasks, task audit history and simulated paper orders across API restarts. PostgreSQL and multi-process concurrency are future deployment work.
 - **Web UI:** static dashboard in `web/`.
 - **Tests:** pytest.
 
@@ -84,6 +84,6 @@ Market-data integrations are intentionally adapter-based. The current supplied-b
 
 ## Current release status
 
-This is an early engineering foundation: API, role registry, governed task workflow, baseline risk checks, simulated paper broker, causal indicators, a basic cost-aware backtester, dashboard and tests. Backtest assumptions are simplified and do not yet model exchange-specific taxes, corporate actions, liquidity/market impact or walk-forward experiment orchestration. Market-data validation currently checks supplied OHLCV structure but does not verify provider identity, licensing, completeness against exchange calendars or adjustment correctness. It is not yet connected to validated live market feeds or production LLMs. Do not interpret seeded/demo data or example strategy outputs as investment recommendations.
+This is an early engineering foundation: API, role registry, governed task workflow, SQLite persistence for tasks and paper orders, baseline risk checks, simulated paper broker, causal indicators, a basic cost-aware backtester, provenance-aware market-data checks, dashboard and tests. Backtest assumptions are simplified and do not yet model exchange-specific taxes, corporate actions, liquidity/market impact or walk-forward experiment orchestration. Market-data validation currently checks supplied OHLCV structure but does not verify provider identity, licensing, completeness against exchange calendars or adjustment correctness. SQLite is suitable for a single-process starter deployment; it is not yet configured for concurrent multi-worker production use. It is not yet connected to validated live market feeds or production LLMs. Do not interpret seeded/demo data or example strategy outputs as investment recommendations.
 
 See [docs/ROADMAP.md](docs/ROADMAP.md) and [docs/GOVERNANCE.md](docs/GOVERNANCE.md).
