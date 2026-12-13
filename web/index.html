@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0b1220">
+<title>QuantFund — Research Operations</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1220;--panel:#121d30;--line:#26364f;--muted:#9aa9bf;--ink:#edf3fb;--accent:#83d6bd;--amber:#f0c477;--red:#ef8d8d}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 Inter,system-ui,sans-serif}header{height:70px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 4vw;position:sticky;top:0;background:#0b1220ed;z-index:2}.brand{font-size:18px;font-weight:800;letter-spacing:.4px}.brand span{color:var(--accent)}.pill{font-size:11px;border:1px solid #3a755f;color:var(--accent);padding:5px 10px;border-radius:30px}.layout{max-width:1400px;margin:auto;padding:30px 4vw 70px}.eyebrow{font-size:10px;letter-spacing:2px;color:var(--accent);font-weight:800}.intro{display:flex;justify-content:space-between;gap:24px;align-items:end;flex-wrap:wrap}.intro h1{font-size:clamp(28px,4vw,42px);letter-spacing:-1.5px;margin:8px 0}.muted{color:var(--muted)}.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:24px 0}.panel,.metric{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px}.metric small{color:var(--muted);font-size:11px}.metric strong{display:block;font-size:25px;margin-top:8px}.metric em{font-style:normal;color:var(--accent);font-size:11px}.columns{display:grid;grid-template-columns:1.15fr .85fr;gap:16px}.panel h2{font-size:16px;margin:0 0 14px}.agent-list{display:grid;grid-template-columns:repeat(2,1fr);gap:9px}.agent{border:1px solid var(--line);padding:12px;border-radius:7px}.agent b{font-size:12px}.agent p{font-size:11px;color:var(--muted);margin:4px 0 0}.task-form{display:grid;gap:9px}.task-form input,.task-form select,.task-form textarea{background:#0b1424;color:var(--ink);border:1px solid var(--line);padding:10px;border-radius:6px;font:inherit;width:100%}.task-form textarea{min-height:70px;resize:vertical}button{background:var(--accent);color:#0b1a20;border:0;padding:10px 14px;border-radius:6px;font-weight:800;cursor:pointer}button.secondary{background:#26364f;color:var(--ink)}.task{border-top:1px solid var(--line);padding:12px 0}.task:first-child{border:0}.task b{font-size:12px}.task small{color:var(--muted);display:block}.tag{font-size:10px;color:var(--amber)}.notice{font-size:11px;color:var(--muted);margin-top:16px;border-left:2px solid var(--amber);padding-left:12px}.wide{margin-top:16px}.status{color:var(--accent);font-size:11px}@media(max-width:900px){.grid{grid-template-columns:repeat(2,1fr)}.columns{grid-template-columns:1fr}}@media(max-width:560px){.agent-list{grid-template-columns:1fr}.layout{padding:22px 16px}.grid{gap:8px}.metric{padding:12px}.metric strong{font-size:20px}}
+</style>
+</head>
+<body>
+<header><div class="brand">NORTHSTAR <span>QUANT</span></div><div class="pill">PAPER ENVIRONMENT · NO LIVE ORDERS</div></header>
+<main class="layout">
+<section class="intro"><div><div class="eyebrow">MULTI-AGENT RESEARCH ORGANIZATION</div><h1>Research. Challenge. Validate. Simulate.</h1><div class="muted">Egyptian + US equities · 15m / 4h / Daily · Governed autonomous research</div></div><div class="status" id="health">Connecting to QuantFund API…</div></section>
+<section class="grid">
+<div class="metric"><small>Specialist agents</small><strong id="agent-count">—</strong><em>Independent mandates</em></div>
+<div class="metric"><small>Research tasks</small><strong id="task-count">—</strong><em>Tracked workflow</em></div>
+<div class="metric"><small>Paper orders</small><strong id="order-count">—</strong><em>Simulated only</em></div>
+<div class="metric"><small>Execution mode</small><strong style="font-size:19px">PAPER</strong><em>No live broker route</em></div>
+</section>
+<section class="columns">
+<div class="panel"><h2>Agent organization</h2><div class="agent-list" id="agents"><div class="muted">Loading agent registry…</div></div><p class="notice">Agent roles are registered as deterministic starter implementations. No external LLM is connected in this release. Agents cannot place orders.</p></div>
+<div class="panel"><h2>Commission research task</h2><form class="task-form" id="task-form">
+<input id="title" placeholder="Task title" required>
+<textarea id="objective" placeholder="Research question and acceptance criteria" required></textarea>
+<select id="agent" required></select>
+<select id="market"><option value="">Market not specified</option><option value="EGX">Egyptian Exchange</option><option value="US">United States</option></select>
+<input id="symbols" placeholder="Symbols, comma-separated (e.g. COMI, FWRY, AAPL)">
+<select id="timeframe"><option value="">Timeframe not specified</option><option>15m</option><option>4h</option><option>1d</option></select>
+<button type="submit">Create research task</button><div id="form-message" class="muted"></div>
+</form></div>
+</section>
+<section class="panel wide"><h2>Research pipeline</h2><div id="tasks" class="muted">No tasks commissioned yet.</div></section>
+<p class="notice">Risk controls are independent of agent outputs. Demo/unverified data cannot pass the paper-order risk gate. This system is research software, not investment advice or a guarantee of returns.</p>
+</main>
+<script>
+const $=s=>document.querySelector(s);
+async function api(path,options){const r=await fetch(path,{headers:{"Content-Type":"application/json"},...options});const data=await r.json();if(!r.ok)throw Error(data.detail?.risk_rejected?.join("; ")||data.detail||"Request failed");return data}
+async function refresh(){try{const [status,agents,tasks,orders]=await Promise.all([api("/api/status"),api("/api/agents"),api("/api/tasks"),api("/api/paper/orders")]);$("#health").textContent="API ONLINE · PAPER ONLY";$("#agent-count").textContent=status.agent_count;$("#task-count").textContent=status.task_count;$("#order-count").textContent=orders.length;$("#agents").innerHTML=agents.map(a=>'<div class="agent"><b>'+a.name+'</b><p>'+a.mandate+'</p></div>').join("");$("#agent").innerHTML=agents.map(a=>'<option value="'+a.id+'">'+a.name+'</option>').join("");$("#tasks").innerHTML=tasks.length?tasks.slice().reverse().map(t=>'<div class="task"><b>'+t.title+'</b><small>'+t.assigned_agent+' · '+t.status+' · '+(t.symbols||[]).join(", ")+'</small><small>'+t.objective+'</small>'+(t.status==="queued"?'<button class="secondary" data-run="'+t.id+'">Run specialist</button>':"")+(t.status==="awaiting_review"?'<button data-review="'+t.id+'" data-decision="approve">Approve</button> <button class="secondary" data-review="'+t.id+'" data-decision="reject">Reject</button>':"")+'</div>').join(""):"No tasks commissioned yet.";document.querySelectorAll("[data-run]").forEach(b=>b.onclick=async()=>{await api("/api/tasks/"+b.dataset.run+"/run",{method:"POST"});refresh()});document.querySelectorAll("[data-review]").forEach(b=>b.onclick=async()=>{await api("/api/tasks/"+b.dataset.review+"/review?decision="+b.dataset.decision,{method:"POST"});refresh()})}catch(e){$("#health").textContent="API OFFLINE · "+e.message}}
+$("#task-form").addEventListener("submit",async e=>{e.preventDefault();try{const payload={title:$("#title").value,objective:$("#objective").value,assigned_agent:$("#agent").value,market:$("#market").value||null,symbols:$("#symbols").value.split(",").map(x=>x.trim()).filter(Boolean),timeframe:$("#timeframe").value||null};await api("/api/tasks",{method:"POST",body:JSON.stringify(payload)});$("#form-message").textContent="Task created.";e.target.reset();refresh()}catch(err){$("#form-message").textContent=err.message}});
+refresh();
+</script>
+</body></html>
