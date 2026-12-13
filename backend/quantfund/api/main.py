@@ -131,7 +131,7 @@ def auth_login(payload: dict, request: Request, response: Response):
         value=token,
         max_age=SESSION_TTL_SECONDS,
         httponly=True,
-        secure=request.url.scheme == "https",
+        secure=(request.url.scheme == "https" or request.headers.get("x-forwarded-proto", "").split(",", 1)[0].strip().lower() == "https"),
         samesite="lax",
         path="/",
     )
