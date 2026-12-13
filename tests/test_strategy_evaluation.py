@@ -107,6 +107,8 @@ def test_strategy_catalog_api_lists_registered_strategies():
     assert {item["strategy_id"] for item in response.json()} == {
         "ema_momentum", "trend_pullback", "volatility_breakout"
     }
+    status = TestClient(app).get("/api/status").json()
+    assert status["strategy_count"] == 3
 
 
 def test_untouched_holdout_is_separate_from_development_folds():
