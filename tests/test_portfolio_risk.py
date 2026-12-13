@@ -33,6 +33,8 @@ def test_portfolio_risk_reports_long_only_metrics_and_correlations():
     assert result["historical_var_95_pct"] is not None
     assert result["historical_cvar_99_pct"] is not None
     assert result["correlation_matrix"]["AAA"]["BBB"] is not None
+    assert result["stress_scenarios"]["parallel_down_10_pct"]["portfolio_return_pct"] == -9.0
+    assert result["stress_scenarios"]["parallel_down_10_pct"]["pnl"] == -4500.0
     assert result["execution_authority"] == "none"
     assert result["costs_included"] is False
 
