@@ -26,7 +26,7 @@
 - Event-driven backtester with realistic fees, taxes, spread, slippage and liquidity.
 - Chronological expanding-window walk-forward evaluator with per-decision causal signal callbacks (implemented as a Python research module; not yet exposed as an HTTP endpoint).
 - Reviewed, versioned strategy allowlist with causal callbacks for EMA momentum, trend pullback and volatility breakout (implemented; baseline hypotheses only).
-- Registered strategy walk-forward evaluation API with flat and long-only buy-and-hold fold references, experiment persistence and strategy/version metadata (implemented; user-supplied data remains unverified).\n- Untouched holdout evaluation remains required after model selection.
+- Registered strategy walk-forward evaluation API with flat and long-only buy-and-hold fold references, experiment persistence and strategy/version metadata (implemented; user-supplied data remains unverified).\n- Optional final chronological untouched holdout evaluation, reported separately from development walk-forward folds (implemented; user must freeze strategy and parameters before inspection).
 - Benchmark, regime, robustness, parameter-sensitivity and multiple-testing reports.
 
 ## Phase 3 — Agent intelligence
