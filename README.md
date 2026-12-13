@@ -69,7 +69,7 @@ pytest
 
 Copy `.env.example` to `.env` and review every setting. The default environment is paper-only. No brokerage secrets are required or consumed.
 
-Market-data integrations are intentionally adapter-based. The current supplied-bars adapter does not connect to a remote provider. Its validation endpoint distinguishes structurally valid bars from verified provenance; user-supplied bars always remain unverified and are not eligible for paper orders. Until licensed EGX/US sources, corporate-action policies, exchange calendars and provider-specific checks are configured, the system must not label data as validated. The API currently blocks paper-order submission and reports risk reviews as unapproved until a trusted market-data provider is configured; client-supplied `data_status=validated` is not sufficient.
+Market-data integrations are intentionally adapter-based. Caller-supplied OHLCV datasets can be validated, fingerprinted and persisted for repeatable strategy sweeps, but the current supplied-bars adapter does not connect to a remote provider. Its validation endpoint distinguishes structurally valid bars from verified provenance; user-supplied bars always remain unverified and are not eligible for paper orders. Until licensed EGX/US sources, corporate-action policies, exchange calendars and provider-specific checks are configured, the system must not label data as validated. The API currently blocks paper-order submission and reports risk reviews as unapproved until a trusted market-data provider is configured; client-supplied `data_status=validated` is not sufficient.
 
 ## Research integrity rules
 
