@@ -21,3 +21,7 @@ jobs:
           pip install -e ".[dev]"
       - name: Test
         run: pytest -q
+      - name: Build container
+        run: docker build --tag quantfund:ci .
+      - name: Validate Compose configuration
+        run: QUANTFUND_API_KEY=ci-test-secret docker compose config --quiet
