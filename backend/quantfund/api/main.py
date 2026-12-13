@@ -201,6 +201,8 @@ def create_strategy_evaluation(payload: dict):
     rows = payload.get("bars")
     if not isinstance(rows, list) or not rows:
         raise HTTPException(status_code=422, detail="bars must be a non-empty list")
+    if len(rows) > 100_000:
+        raise HTTPException(status_code=413, detail="A maximum of 100000 bars is accepted per evaluation")
     try:
         market = str(payload.get("market", "")).upper()
         timeframe = str(payload.get("timeframe", ""))
@@ -292,6 +294,7 @@ def status():
         "mode": "paper_only",
         "live_execution": False,
         "agent_count": len(registry.list()),
+        "strategy_count": len(strategy_registry.list()),
         "task_count": len(store.list_tasks()),
         "paper_order_count": len(store.list_orders()),
         "persistence": "sqlite",
