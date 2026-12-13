@@ -119,3 +119,33 @@ def test_experiment_batch_validates_all_records_before_writing():
     else:
         raise AssertionError("Non-finite experiment metrics must be rejected")
     assert store.list_experiments() == []
+
+
+def test_research_batch_lookup_and_legacy_schema_migration(tmp_path):
+    import sqlite3
+
+    path = tmp_path / "legacy.db"
+    connection = sqlite3.connect(path)
+    connection.execute("""
+        CREATE TABLE experiment_runs (
+            id TEXT PRIMARY KEY,
+            created_at TEXT NOT NULL,
+            market TEXT NOT NULL,
+            symbol TEXT NOT NULL,
+            strategy TEXT NOT NULL,
+            dataset_sha256 TEXT NOT NULL,
+            payload TEXT NOT NULL
+        )
+    """)
+    connection.commit()
+    connection.close()
+
+    store = SQLiteStore(f"sqlite:///{path}")
+    records = [
+        {**make_experiment("batch-exp-1"), "research_batch_id": "batch-1"},
+        {**make_experiment("batch-exp-2"), "research_batch_id": "batch-1"},
+    ]
+    store.save_experiments(records)
+    restored = store.list_experiments_by_batch("batch-1")
+    assert [item["id"] for item in restored] == ["batch-exp-1", "batch-exp-2"]
+    assert store.list_experiments_by_batch("missing") == []
