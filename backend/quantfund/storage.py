@@ -1,10 +1,8 @@
 """SQLite persistence for research tasks and simulated paper orders."""
 from __future__ import annotations
 
-import json
 import sqlite3
 from pathlib import Path
-from typing import Iterable
 
 from .models import AgentTask, PaperOrder
 
@@ -32,6 +30,8 @@ class SQLiteStore:
             sqlite3.connect(":memory:", check_same_thread=False)
             if self.path == ":memory:" else None
         )
+        if self._memory_connection is not None:
+            self._memory_connection.row_factory = sqlite3.Row
         self._initialize()
 
     def _connect(self):
