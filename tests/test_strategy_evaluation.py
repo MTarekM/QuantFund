@@ -148,3 +148,38 @@ def test_untouched_holdout_rejects_invalid_or_overlapping_split():
             strategy_parameters={}, development_train_size=100,
             development_test_size=20, holdout_size=20,
         )
+
+
+def test_strategy_evaluation_api_records_untouched_holdout(monkeypatch):
+    from fastapi.testclient import TestClient
+    from quantfund import storage
+    from quantfund.api import main
+
+    monkeypatch.setattr(main, "store", storage.SQLiteStore("sqlite:///:memory:"))
+    frame = sample_bars(240)
+    bars_payload = [{
+        "timestamp": timestamp.isoformat(),
+        "Open": float(row.Open),
+        "High": float(row.High),
+        "Low": float(row.Low),
+        "Close": float(row.Close),
+        "Volume": float(row.Volume),
+    } for timestamp, row in frame.iterrows()]
+    response = TestClient(main.app).post("/api/strategy-evaluations", json={
+        "market": "EGX",
+        "symbol": "COMI",
+        "timeframe": "1d",
+        "strategy_id": "ema_momentum",
+        "train_size": 100,
+        "test_size": 40,
+        "step_size": 40,
+        "holdout_size": 40,
+        "bars": bars_payload,
+    })
+    assert response.status_code == 200, response.text
+    record = response.json()
+    assert record["evaluation_mode"] == "walk_forward_plus_untouched_holdout"
+    assert record["parameters"]["holdout_size"] == 40
+    assert record["result"]["holdout"]["fold_count"] == 1
+    assert record["result"]["development"]["fold_count"] == 3
+    assert record["execution_authority"] == "none"
