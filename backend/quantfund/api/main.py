@@ -345,7 +345,7 @@ def run_strategy_sweep(payload: dict):
             )
 
         batch_id = str(uuid4())
-        evaluations = []
+        prepared = []
         for definition in definitions:
             strategy_id = definition["strategy_id"]
             resolved = resolved_by_strategy[strategy_id]
@@ -399,10 +399,20 @@ def run_strategy_sweep(payload: dict):
             experiment["evaluation_mode"] = evaluation_mode
             experiment["research_batch_id"] = batch_id
             experiment["provenance_status"] = "unverified_user_supplied"
-            saved = store.save_experiment(experiment)
+            prepared.append({
+                "definition": definition,
+                "experiment": experiment,
+                "strategy_result": strategy_result,
+            })
+
+        # Persist the entire sweep in one SQLite transaction; never leave a partial batch.
+        saved_records = store.save_experiments([item["experiment"] for item in prepared])
+        evaluations = []
+        for item, saved in zip(prepared, saved_records):
+            strategy_result = item["strategy_result"]
             evaluations.append({
-                "strategy_id": strategy_id,
-                "version": definition["version"],
+                "strategy_id": item["definition"]["strategy_id"],
+                "version": item["definition"]["version"],
                 "experiment_id": saved["id"],
                 "trade_count": strategy_result["trade_count"],
                 "mean_fold_return_pct": strategy_result.get("mean_fold_return_pct"),
