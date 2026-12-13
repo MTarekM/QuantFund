@@ -18,6 +18,7 @@ from ..config import settings
 from ..storage import SQLiteStore
 from ..experiment_registry import build_experiment_record
 from ..dataset_registry import build_dataset_record
+from ..portfolio_risk import analyze_portfolio_risk
 from ..market_data import parse_timestamps_utc
 from ..strategy_registry import StrategyRegistry
 from ..strategy_evaluation import evaluate_registered_strategy, evaluate_with_untouched_holdout
@@ -693,6 +694,76 @@ def create_strategy_evaluation(payload: dict):
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
+
+
+@app.post("/api/portfolio/risk")
+def create_portfolio_risk_analysis(payload: dict):
+    """Analyze synchronized daily risk across persisted long-only symbol datasets."""
+    import pandas as pd
+
+    dataset_ids = payload.get("dataset_ids")
+    if not isinstance(dataset_ids, list) or not 1 <= len(dataset_ids) <= 25:
+        raise HTTPException(status_code=422, detail="dataset_ids must contain between 1 and 25 IDs")
+    if len(set(dataset_ids)) != len(dataset_ids):
+        raise HTTPException(status_code=422, detail="dataset_ids must be unique")
+
+    frames = {}
+    datasets = {}
+    try:
+        for dataset_id in dataset_ids:
+            dataset = store.get_dataset(str(dataset_id))
+            if dataset is None:
+                raise HTTPException(status_code=404, detail=f"Dataset not found: {dataset_id}")
+            if dataset["timeframe"] != "1d":
+                raise ValueError("Portfolio risk currently requires daily (1d) datasets")
+            symbol = dataset["symbol"]
+            if symbol in frames:
+                raise ValueError(f"Only one dataset per symbol is allowed: {symbol}")
+            frame = pd.DataFrame(dataset["bars"])
+            frame.index = parse_timestamps_utc(frame.pop("timestamp"))
+            frames[symbol] = frame
+            datasets[symbol] = dataset
+
+        weights = payload.get("weights")
+        initial_equity = payload.get("initial_equity", 100_000.0)
+        result = analyze_portfolio_risk(
+            frames, weights=weights, initial_equity=initial_equity
+        )
+        record = {
+            "id": str(uuid4()),
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "dataset_ids": list(dataset_ids),
+            "dataset_sha256": {
+                symbol: dataset["dataset_sha256"] for symbol, dataset in datasets.items()
+            },
+            "market": sorted({dataset["market"] for dataset in datasets.values()}),
+            "symbols": list(frames),
+            "weights": result["weights"],
+            "provenance_status": "unverified_user_supplied",
+            "result": result,
+            "execution_authority": "none",
+        }
+        return store.save_portfolio_analysis(record)
+    except HTTPException:
+        raise
+    except (ValueError, TypeError, KeyError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.get("/api/portfolio/analyses")
+def list_portfolio_risk_analyses(limit: int = 100):
+    try:
+        return store.list_portfolio_analyses(limit=limit)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.get("/api/portfolio/analyses/{analysis_id}")
+def get_portfolio_risk_analysis(analysis_id: str):
+    analysis = store.get_portfolio_analysis(analysis_id)
+    if analysis is None:
+        raise HTTPException(status_code=404, detail="Portfolio analysis not found")
+    return analysis
 
 
 @app.post("/api/strategy-sweep")
