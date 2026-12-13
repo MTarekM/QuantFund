@@ -1,0 +1,112 @@
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+from ..agents import AgentRegistry
+from ..models import AgentTask, PaperOrder, ResearchProposal, TaskStatus
+from ..paper_broker import PaperBroker
+from ..risk import RiskManager
+from ..workflow import ResearchOrchestrator
+
+app = FastAPI(title="QuantFund", version="0.1.0",
+              description="Governed multi-agent quantitative research and paper trading. No live execution.")
+registry = AgentRegistry()
+orchestrator = ResearchOrchestrator()
+risk_manager = RiskManager()
+paper_broker = PaperBroker()
+paper_orders: list[PaperOrder] = []
+
+app.mount("/static", StaticFiles(directory="web"), name="static")
+
+
+@app.get("/", include_in_schema=False)
+def dashboard():
+    return FileResponse("web/index.html")
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok", "mode": "paper_only", "live_execution": False}
+
+
+@app.get("/api/agents")
+def agents():
+    return registry.list()
+
+
+@app.get("/api/tasks")
+def tasks():
+    return list(orchestrator.tasks.values())
+
+
+@app.post("/api/tasks", response_model=AgentTask)
+def create_task(task: AgentTask):
+    try:
+        return orchestrator.create_task(task)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=f"Unknown agent: {exc.args[0]}") from exc
+
+
+@app.post("/api/tasks/{task_id}/run", response_model=AgentTask)
+def run_task(task_id: str):
+    if task_id not in orchestrator.tasks:
+        raise HTTPException(status_code=404, detail="Task not found")
+    try:
+        return orchestrator.run_task(task_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@app.post("/api/tasks/{task_id}/review")
+def review_task(task_id: str, decision: str):
+    if task_id not in orchestrator.tasks:
+        raise HTTPException(status_code=404, detail="Task not found")
+    if decision not in {"approve", "reject"}:
+        raise HTTPException(status_code=400, detail="Decision must be approve or reject")
+    task = orchestrator.tasks[task_id]
+    if task.status != TaskStatus.REVIEW:
+        raise HTTPException(status_code=409, detail="Task is not awaiting review")
+    task.status = TaskStatus.APPROVED if decision == "approve" else TaskStatus.REJECTED
+    task.audit.append({"event": f"human_{decision}"})
+    return task
+
+
+@app.post("/api/risk/review")
+def review_risk(proposal: ResearchProposal, equity: float = 100_000, gross_exposure: float = 0):
+    decision = risk_manager.review(proposal, equity, gross_exposure)
+    return {"approved": decision.approved, "reasons": decision.reasons,
+            "max_notional": round(decision.max_notional, 2), "paper_only": True}
+
+
+@app.post("/api/paper/orders", response_model=PaperOrder)
+def create_paper_order(proposal: ResearchProposal, equity: float = 100_000,
+                       gross_exposure: float = 0):
+    decision = risk_manager.review(proposal, equity, gross_exposure)
+    if not decision.approved:
+        raise HTTPException(status_code=422, detail={"risk_rejected": decision.reasons})
+    quantity = decision.max_notional / proposal.entry
+    try:
+        order = paper_broker.submit(proposal, quantity)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    paper_orders.append(order)
+    return order
+
+
+@app.get("/api/paper/orders")
+def list_paper_orders():
+    return paper_orders
+
+
+@app.get("/api/status")
+def status():
+    return {
+        "product": "QuantFund",
+        "markets": ["EGX", "US"],
+        "timeframes": ["15m", "4h", "1d"],
+        "mode": "paper_only",
+        "live_execution": False,
+        "agent_count": len(registry.list()),
+        "task_count": len(orchestrator.tasks),
+        "paper_order_count": len(paper_orders),
+    }
