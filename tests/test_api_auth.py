@@ -49,3 +49,14 @@ def test_expired_signed_session_is_rejected(monkeypatch):
     token = f"{old_timestamp}.{main._session_signature(old_timestamp)}"
     client.cookies.set(main.SESSION_COOKIE, token)
     assert client.get("/api/strategies").status_code == 401
+
+
+def test_readiness_endpoint_reports_persistence_status(monkeypatch):
+    monkeypatch.setattr(main.settings, "api_key", None)
+    response = TestClient(main.app).get("/ready")
+    assert response.status_code == 200
+    assert response.json() == {
+        "status": "ready",
+        "persistence": "sqlite",
+        "live_execution": False,
+    }
