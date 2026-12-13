@@ -141,6 +141,21 @@ class SQLiteStore:
             if self._memory_connection is None:
                 connection.close()
 
+    def health_check(self) -> bool:
+        """Verify all required persistence tables are queryable without scanning records."""
+        tables = (
+            "research_tasks", "paper_orders", "agent_runs",
+            "experiment_runs", "market_datasets",
+        )
+        connection = self._connect()
+        try:
+            for table in tables:
+                connection.execute(f"SELECT 1 FROM {table} LIMIT 1").fetchone()
+            return True
+        finally:
+            if self._memory_connection is None:
+                connection.close()
+
     def save_task(self, task: AgentTask) -> AgentTask:
         payload = task.model_dump_json()
         connection = self._connect()
