@@ -1,0 +1,44 @@
+# QuantFund roadmap
+
+## Phase 0 — Foundation (current)
+- Repository structure, FastAPI service and starter dashboard.
+- Eleven specialist roles with explicit mandates and no execution authority.
+- Task creation, specialist dispatch, audit events and human review.
+- Independent deterministic risk gate.
+- Simulated paper broker with slippage and data-validation guard.
+- Basic test suite.
+
+## Phase 1 — Reliable data
+- Select licensed EGX and US market-data providers.
+- Implement symbol master, exchange calendars, timezone normalization and corporate-action handling.
+- Add historical and streaming adapters with provenance metadata.
+- Validate missing bars, duplicates, outliers, stale quotes and adjusted/unadjusted prices.
+- Persist raw immutable data and versioned normalized datasets.
+
+## Phase 2 — Research and validation
+- Indicator and feature library for 15m, 4h and daily data.
+- Hypothesis registry with pre-registered acceptance criteria.
+- Event-driven backtester with realistic fees, taxes, spread, slippage and liquidity.
+- Chronological walk-forward and untouched holdout evaluation.
+- Benchmark, regime, robustness, parameter-sensitivity and multiple-testing reports.
+
+## Phase 3 — Agent intelligence
+- Add provider-agnostic LLM adapter and structured output schemas.
+- Retrieval restricted to approved research/data sources.
+- Independent critique and red-team agents.
+- Agent run budgets, timeouts, retries, provenance and version tracking.
+- Human approval before strategies can enter paper deployment.
+
+## Phase 4 — Paper portfolio
+- Corporate-action-aware portfolio accounting.
+- Position, sector, country, liquidity and correlation constraints.
+- Simulated order types, partial fills, rejected orders and market impact.
+- Daily reconciliation, P&L attribution and risk monitoring.
+
+## Phase 5 — Production hardening
+- PostgreSQL, Redis queue and worker isolation.
+- Authentication, roles, secrets management and audit retention.
+- Observability, alerting, backup/restore and disaster recovery.
+- Independent security and model-risk review.
+
+Live trading is not on the current implementation path. It requires a separate explicit governance and safety review and must not be enabled by configuration alone.
