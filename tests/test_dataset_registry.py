@@ -125,3 +125,64 @@ def test_strategy_sweep_rejects_naive_inline_timestamps(monkeypatch):
     })
     assert response.status_code == 422
     assert "explicit timezone offset" in response.text
+
+
+def csv_text(count=120, aware=False):
+    lines = ["timestamp,open,high,low,close,volume"]
+    for i in range(count):
+        stamp = f"2025-01-01T10:{i % 60:02d}:00+02:00" if aware else f"2025-01-01 10:{i % 60:02d}:00"
+        close = 100 + i * 0.1
+        lines.append(f"{stamp},{close - 0.1},{close + 1},{close - 1},{close},1000")
+    return "\n".join(lines)
+
+
+def test_csv_dataset_import_requires_timezone_for_naive_timestamps(monkeypatch):
+    from fastapi.testclient import TestClient
+    from quantfund import storage
+    from quantfund.api import main
+
+    monkeypatch.setattr(main, "store", storage.SQLiteStore("sqlite:///:memory:"))
+    client = TestClient(main.app)
+    response = client.post(
+        "/api/datasets/csv?market=EGX&symbol=COMI&timeframe=15m",
+        content=csv_text().encode(),
+        headers={"Content-Type": "text/csv"},
+    )
+    assert response.status_code == 422
+    assert "timezone_name" in response.text
+
+
+def test_csv_dataset_import_localizes_explicit_timezone_and_normalizes_utc(monkeypatch):
+    from fastapi.testclient import TestClient
+    from quantfund import storage
+    from quantfund.api import main
+
+    monkeypatch.setattr(main, "store", storage.SQLiteStore("sqlite:///:memory:"))
+    client = TestClient(main.app)
+    response = client.post(
+        "/api/datasets/csv?market=EGX&symbol=COMI&timeframe=15m&timezone_name=Africa%2FCairo",
+        content=csv_text().encode(),
+        headers={"Content-Type": "text/csv"},
+    )
+    assert response.status_code == 200, response.text
+    dataset = response.json()
+    bars = client.get(f"/api/datasets/{dataset['id']}/bars").json()["bars"]
+    assert bars[0]["timestamp"] == "2025-01-01T08:00:00+00:00"
+
+
+def test_csv_dataset_import_converts_explicit_offsets_without_timezone_guess(monkeypatch):
+    from fastapi.testclient import TestClient
+    from quantfund import storage
+    from quantfund.api import main
+
+    monkeypatch.setattr(main, "store", storage.SQLiteStore("sqlite:///:memory:"))
+    client = TestClient(main.app)
+    response = client.post(
+        "/api/datasets/csv?market=EGX&symbol=COMI&timeframe=15m",
+        content=csv_text(aware=True).encode(),
+        headers={"Content-Type": "text/csv"},
+    )
+    assert response.status_code == 200, response.text
+    dataset = response.json()
+    bars = client.get(f"/api/datasets/{dataset['id']}/bars").json()["bars"]
+    assert bars[0]["timestamp"] == "2025-01-01T08:00:00+00:00"
