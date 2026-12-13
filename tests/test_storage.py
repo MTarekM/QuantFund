@@ -168,3 +168,36 @@ def test_agent_run_survives_store_recreation_and_is_listable(tmp_path):
     second = SQLiteStore(url)
     assert second.get_agent_run("run-1") == record
     assert second.list_agent_runs() == [record]
+
+
+def test_agent_run_schema_migrates_to_panel_id(tmp_path):
+    import sqlite3
+
+    path = tmp_path / "legacy-agent-runs.db"
+    connection = sqlite3.connect(path)
+    connection.execute("""
+        CREATE TABLE agent_runs (
+            id TEXT PRIMARY KEY,
+            agent_id TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            status TEXT NOT NULL,
+            request_sha256 TEXT,
+            response_sha256 TEXT,
+            payload TEXT NOT NULL
+        )
+    """)
+    connection.commit()
+    connection.close()
+
+    store = SQLiteStore(f"sqlite:///{path}")
+    record = {
+        "id": "panel-run-1",
+        "agent_id": "cro",
+        "created_at": "2026-12-13T00:00:00+00:00",
+        "status": "completed",
+        "analysis_mode": "llm",
+        "panel_id": "panel-1",
+        "result": {"execution_authority": "none"},
+    }
+    store.save_agent_run(record)
+    assert store.list_agent_runs_by_panel("panel-1") == [record]
