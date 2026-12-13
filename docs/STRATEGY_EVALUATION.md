@@ -31,7 +31,8 @@ Every evaluation (including the holdout split size, when used) is saved to the e
 
 ## Persist and reuse a dataset
 
-- `POST /api/datasets` validates and persists caller-supplied OHLCV bars, manifest, quality assessment and SHA-256 fingerprint.
+- `POST /api/datasets` validates and persists caller-supplied JSON OHLCV bars, manifest, quality assessment and SHA-256 fingerprint.
+- `POST /api/datasets/csv?market=EGX&symbol=COMI&timeframe=15m&timezone_name=Africa%2FCairo` imports a CSV export. Column names are case-insensitive; required fields are timestamp/date, open, high, low, close and volume. Offset-aware timestamps are normalized directly; naive timestamps require an explicit IANA `timezone_name`.
 - `GET /api/datasets` and `GET /api/datasets/{dataset_id}` list dataset metadata.
 - `GET /api/datasets/{dataset_id}/bars` retrieves stored bars.
 
