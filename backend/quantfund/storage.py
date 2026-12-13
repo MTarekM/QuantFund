@@ -1,0 +1,142 @@
+"""SQLite persistence for research tasks and simulated paper orders."""
+from __future__ import annotations
+
+import json
+import sqlite3
+from pathlib import Path
+from typing import Iterable
+
+from .models import AgentTask, PaperOrder
+
+
+def sqlite_path(database_url: str) -> str:
+    prefix = "sqlite:///"
+    if not database_url.startswith(prefix):
+        raise ValueError("This release supports SQLite database URLs only")
+    raw = database_url[len(prefix):]
+    if raw in {":memory:", "/:memory:"}:
+        return ":memory:"
+    path = Path(raw)
+    if not path.is_absolute():
+        path = Path.cwd() / path
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return str(path)
+
+
+class SQLiteStore:
+    """Small synchronous store; safe for the current single-process API deployment."""
+
+    def __init__(self, database_url: str):
+        self.path = sqlite_path(database_url)
+        self._memory_connection = (
+            sqlite3.connect(":memory:", check_same_thread=False)
+            if self.path == ":memory:" else None
+        )
+        self._initialize()
+
+    def _connect(self):
+        if self._memory_connection is not None:
+            return self._memory_connection
+        connection = sqlite3.connect(self.path, timeout=10)
+        connection.row_factory = sqlite3.Row
+        return connection
+
+    def _initialize(self):
+        connection = self._connect()
+        try:
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS research_tasks (
+                    id TEXT PRIMARY KEY,
+                    status TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    payload TEXT NOT NULL,
+                    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+            connection.execute("""
+                CREATE INDEX IF NOT EXISTS idx_research_tasks_created
+                ON research_tasks(created_at DESC)
+            """)
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS paper_orders (
+                    id TEXT PRIMARY KEY,
+                    proposal_id TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    payload TEXT NOT NULL
+                )
+            """)
+            connection.execute("""
+                CREATE INDEX IF NOT EXISTS idx_paper_orders_created
+                ON paper_orders(created_at DESC)
+            """)
+            connection.commit()
+        finally:
+            if self._memory_connection is None:
+                connection.close()
+
+    def save_task(self, task: AgentTask) -> AgentTask:
+        payload = task.model_dump_json()
+        connection = self._connect()
+        try:
+            connection.execute(
+                """INSERT INTO research_tasks(id, status, created_at, payload)
+                   VALUES (?, ?, ?, ?)
+                   ON CONFLICT(id) DO UPDATE SET
+                     status=excluded.status, payload=excluded.payload,
+                     updated_at=CURRENT_TIMESTAMP""",
+                (task.id, task.status.value, task.created_at.isoformat(), payload),
+            )
+            connection.commit()
+        finally:
+            if self._memory_connection is None:
+                connection.close()
+        return task
+
+    def get_task(self, task_id: str) -> AgentTask | None:
+        connection = self._connect()
+        try:
+            row = connection.execute(
+                "SELECT payload FROM research_tasks WHERE id=?", (task_id,)
+            ).fetchone()
+            return AgentTask.model_validate_json(row["payload"]) if row else None
+        finally:
+            if self._memory_connection is None:
+                connection.close()
+
+    def list_tasks(self) -> list[AgentTask]:
+        connection = self._connect()
+        try:
+            rows = connection.execute(
+                "SELECT payload FROM research_tasks ORDER BY created_at DESC, id"
+            ).fetchall()
+            return [AgentTask.model_validate_json(row["payload"]) for row in rows]
+        finally:
+            if self._memory_connection is None:
+                connection.close()
+
+    def save_order(self, order: PaperOrder) -> PaperOrder:
+        connection = self._connect()
+        try:
+            connection.execute(
+                """INSERT INTO paper_orders(id, proposal_id, created_at, payload)
+                   VALUES (?, ?, ?, ?)
+                   ON CONFLICT(id) DO UPDATE SET payload=excluded.payload""",
+                (order.id, order.proposal_id, order.created_at.isoformat(),
+                 order.model_dump_json()),
+            )
+            connection.commit()
+        finally:
+            if self._memory_connection is None:
+                connection.close()
+        return order
+
+    def list_orders(self) -> list[PaperOrder]:
+        connection = self._connect()
+        try:
+            rows = connection.execute(
+                "SELECT payload FROM paper_orders ORDER BY created_at DESC, id"
+            ).fetchall()
+            return [PaperOrder.model_validate_json(row["payload"]) for row in rows]
+        finally:
+            if self._memory_connection is None:
+                connection.close()
