@@ -14,6 +14,7 @@ from ..storage import SQLiteStore
 from ..experiment_registry import build_experiment_record
 from ..strategy_registry import StrategyRegistry
 from ..strategy_evaluation import evaluate_registered_strategy, evaluate_with_untouched_holdout
+from ..agent_runtime import LLMProviderError, build_agent_runtime
 
 app = FastAPI(title="QuantFund", version="0.1.0",
               description="Governed multi-agent quantitative research and paper trading. No live execution.")
@@ -23,6 +24,7 @@ orchestrator = ResearchOrchestrator(store=store)
 risk_manager = RiskManager()
 paper_broker = PaperBroker()
 strategy_registry = StrategyRegistry()
+agent_runtime = build_agent_runtime(registry, settings)
 TRUSTED_MARKET_DATA_PROVIDER_CONFIGURED = False
 
 app.mount("/static", StaticFiles(directory="web"), name="static")
@@ -41,6 +43,32 @@ def health():
 @app.get("/api/agents")
 def agents():
     return registry.list()
+
+
+@app.get("/api/ai/status")
+def ai_status():
+    provider = agent_runtime.provider
+    return {
+        "configured": agent_runtime.configured,
+        "provider": provider.provider_name if provider else None,
+        "model": provider.model_name if provider else None,
+        "mode": "llm" if provider else "deterministic_fallback",
+        "execution_authority": "none",
+    }
+
+
+@app.post("/api/agents/{agent_id}/analyze")
+def analyze_with_specialist(agent_id: str, payload: dict):
+    """Run a specialist through the optional LLM runtime; no tools or execution."""
+    context = payload.get("context", {})
+    try:
+        return agent_runtime.run(agent_id, context)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=f"Unknown agent: {agent_id}") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except LLMProviderError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 @app.get("/api/tasks")
@@ -450,6 +478,7 @@ def status():
         "live_execution": False,
         "agent_count": len(registry.list()),
         "strategy_count": len(strategy_registry.list()),
+        "llm_configured": agent_runtime.configured,
         "task_count": len(store.list_tasks()),
         "paper_order_count": len(store.list_orders()),
         "persistence": "sqlite",
