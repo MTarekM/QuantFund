@@ -107,3 +107,44 @@ def test_strategy_catalog_api_lists_registered_strategies():
     assert {item["strategy_id"] for item in response.json()} == {
         "ema_momentum", "trend_pullback", "volatility_breakout"
     }
+
+
+def test_untouched_holdout_is_separate_from_development_folds():
+    from quantfund.strategy_evaluation import evaluate_with_untouched_holdout
+
+    frame = sample_bars(240)
+    result = evaluate_with_untouched_holdout(
+        frame,
+        registry=StrategyRegistry(),
+        strategy_id="ema_momentum",
+        strategy_parameters={},
+        development_train_size=100,
+        development_test_size=40,
+        development_step_size=40,
+        holdout_size=40,
+        backtest_parameters={"fee_bps": 0, "slippage_bps": 0},
+    )
+    assert result["mode"] == "walk_forward_plus_untouched_holdout"
+    assert result["development"]["fold_count"] == 3
+    assert result["holdout"]["fold_count"] == 1
+    assert result["holdout"]["folds"][0]["test_start"] == frame.index[-40].isoformat()
+    assert result["holdout"]["folds"][0]["test_end"] == frame.index[-1].isoformat()
+    assert result["validation_status"] == "untouched_holdout_unverified_data"
+    assert "Do not tune" in result["holdout_policy"]
+
+
+def test_untouched_holdout_rejects_invalid_or_overlapping_split():
+    from quantfund.strategy_evaluation import evaluate_with_untouched_holdout
+
+    with pytest.raises(ValueError, match="positive integer"):
+        evaluate_with_untouched_holdout(
+            sample_bars(), registry=StrategyRegistry(), strategy_id="ema_momentum",
+            strategy_parameters={}, development_train_size=100,
+            development_test_size=20, holdout_size=0,
+        )
+    with pytest.raises(ValueError, match="leave at least one development"):
+        evaluate_with_untouched_holdout(
+            sample_bars(120), registry=StrategyRegistry(), strategy_id="ema_momentum",
+            strategy_parameters={}, development_train_size=100,
+            development_test_size=20, holdout_size=20,
+        )
