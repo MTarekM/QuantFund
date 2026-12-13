@@ -262,12 +262,14 @@ class AgentRuntime:
             raise ValueError("Panel question must contain 1–4000 characters")
         if not isinstance(context, dict):
             raise ValueError("Panel context must be a JSON object")
-        selected = participants or [
+        selected = participants if participants is not None else [
             "research_director", "quant_researcher", "technical_analyst",
             "backtesting", "cro", "cio",
         ]
         if not isinstance(selected, list) or not 3 <= len(selected) <= 6:
             raise ValueError("A panel must contain between 3 and 6 specialist agents")
+        if any(not isinstance(agent_id, str) for agent_id in selected):
+            raise ValueError("Every panel participant must be an agent ID string")
         if len(set(selected)) != len(selected):
             raise ValueError("Panel participants must be unique")
         for agent_id in selected:
