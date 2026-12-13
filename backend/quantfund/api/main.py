@@ -121,6 +121,29 @@ def research_swing(frames: dict[str, list[dict]]):
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
+@app.post("/api/data/validate")
+def validate_market_data(payload: dict):
+    """Assess caller-supplied bars; structural validity never asserts provider provenance."""
+    import pandas as pd
+    from ..market_data import SuppliedBarsAdapter, assess_market_data
+    from ..models import Market, Timeframe
+
+    try:
+        market = Market(payload.get("market"))
+        timeframe = Timeframe(payload.get("timeframe"))
+        symbol = str(payload.get("symbol", "")).strip()
+        if not symbol:
+            raise ValueError("symbol is required")
+        rows = payload.get("bars")
+        if not isinstance(rows, list) or not rows:
+            raise ValueError("bars must be a non-empty list")
+        frame, manifest = SuppliedBarsAdapter().load(rows, market, symbol, timeframe)
+        return assess_market_data(frame, manifest)
+    except (ValueError, TypeError, KeyError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+
 @app.post("/api/backtest")
 def backtest(payload: dict):
     """Run a historical simulation on caller-supplied OHLCV bars; never places orders."""
