@@ -98,6 +98,29 @@ def list_paper_orders():
     return paper_orders
 
 
+@app.post("/api/research/swing")
+def research_swing(frames: dict[str, list[dict]]):
+    """Evaluate a transparent 15m/4h/1d research hypothesis; never submits orders."""
+    import pandas as pd
+    from ..strategies import analyze_swing_setup
+
+    prepared = {}
+    try:
+        for timeframe, rows in frames.items():
+            if timeframe not in {"15m", "4h", "1d"}:
+                raise ValueError(f"Unsupported timeframe: {timeframe}")
+            if not rows:
+                raise ValueError(f"No bars supplied for {timeframe}")
+            frame = pd.DataFrame(rows)
+            if "timestamp" not in frame:
+                raise ValueError(f"{timeframe} bars require timestamp fields")
+            frame.index = pd.to_datetime(frame.pop("timestamp"), utc=True)
+            prepared[timeframe] = frame
+        return analyze_swing_setup(prepared)
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
 @app.get("/api/status")
 def status():
     return {
