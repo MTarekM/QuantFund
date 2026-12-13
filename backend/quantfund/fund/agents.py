@@ -27,8 +27,8 @@ MIX = {
     "EGX-V7": "active",   # beat EGX30 after costs; all 9 neighbouring thresholds profitable
     "EGX-BB8": "watch",   # profitable alone, but adding it lowered the combined book's return
     "US-RSI2": "watch",   # lost money after costs while SPY rose
-    "ML_GATE": "watch",   # walk-forward test: see docs; scores shown, not used to drop signals
-    "FUND_BOOK": "watch",  # one dated snapshot is too little evidence for its own sleeve
+    "ML_GATE": "off",     # walk-forward AUC 0.50: no skill; gating cut the book from 225 % to 16 % CAGR
+    "FUND_BOOK": "watch",  # 15 Oct 2026 Buy list fell 10.1 % in 2 months vs 8.6 % for all ranked
 }
 PRIORITY = {"EGX-V7": 0, "EGX-BB8": 1, "US-RSI2": 2}
 
@@ -328,7 +328,9 @@ class FundCoordinator(BaseAgent):
             cands["priority"] = cands["strategy"].map(PRIORITY).fillna(9)
             cands = cands.sort_values(["priority", "score"], ascending=[True, False])
         recs = cands.to_dict("records")
-        ml = self.ml.run({**ctx, "candidates": recs, "v7_history": t["history"]})["result"]
+        ml = {"scores": {}, "mode": "off"}
+        if MIX["ML_GATE"] != "off":
+            ml = self.ml.run({**ctx, "candidates": recs, "v7_history": t["history"]})["result"]
         for c in recs:
             c["ml_p_win"] = ml["scores"].get(c["symbol"]) if c["strategy"] == "EGX-V7" else None
             if ml["mode"] == "active" and c["ml_p_win"] is not None and c["ml_p_win"] < 0.5:

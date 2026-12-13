@@ -11,7 +11,7 @@ order or signs in to a broker. Orders are placed by hand.
 | `RegimeAgent` | EGX market switch: EGX70 EWI above EMA20 and EMA50, and EGX30 20-day return above 0. Missing index data means OFF |
 | `TechnicalScannerAgent` | EGX Winning Scanner v6 signal with the v7 stop: volume-spike entries at the close |
 | `StrategyScannerAgent` | BB-8 EGX consolidation breakout (buy-stop for the next session) and US Connors RSI(2) |
-| `MLFilterAgent` | Gradient-boosting win chance for each v7 signal, trained only on v7 trades that already closed |
+| `MLFilterAgent` | Gradient-boosting win chance for each v7 signal, trained only on v7 trades that already closed (off by default; see below) |
 | `FundamentalAgent` | 29-strategy ranker (Value, GARP, Quality, Strength, Growth, Classic) or the sheet's own labels |
 | `ExitAgent` | For each held position: today's stop, the v7 trail (12 % below the high once +30 %), the 10-session exit, BB-8's session-5 and EMA10 exits, RSI(2)'s SMA5 exit |
 | `RiskAgent` | At most 3 positions, own cash only, half size below -8 % drawdown, no entries below -15 %, keeps 2 of the 50 free monthly orders spare |
@@ -31,8 +31,8 @@ showed it adds value. The others still run and appear on a **watch** list that i
 | EGX v7 | active | 37 % CAGR at 25 bps/side vs 27 % for EGX30, max drawdown -22 % vs -28 %; still 31 % at 75 bps; all 9 neighbouring threshold settings profitable |
 | EGX BB-8 | watch | 13 % CAGR alone, and v7 + BB-8 made 24 % vs 37 % for v7 alone: it takes slots from better v7 trades |
 | US RSI(2) | watch | -4 % CAGR at 10 bps/side while SPY made 12 % |
-| ML filter | see the backtest's ML section | scores are shown on every v7 signal; they only remove signals if the gate is switched to active |
-| Fundamental book | watch | one dated snapshot (15 Oct 2026) is too little evidence for its own sleeve; labels are shown beside every signal |
+| ML filter | off | walk-forward on 555 v7 signals since Oct 2023, trained only on trades already closed: AUC 0.50 (no better than chance); keeping only p_win >= 0.5 cut the book from 225 % to 16 % CAGR over that period |
+| Fundamental book | watch | the 15 Oct 2026 ranking, bought at the 18 Oct open and held to 13 Dec at 25 bps/side: Buy list -10.1 %, Watch -7.4 %, all 201 ranked -8.6 %, EGX30 -4.1 %; rank vs return Spearman -0.06. One snapshot in a falling market proves little either way, so labels are shown beside every signal but no sleeve is funded |
 
 Not ported: US-QM (Qullamaggie) and US-LUK (Martin Luk) need 30-minute bars for their
 entry and stop, so daily bars would overstate them. BB-8's pyramid adds are not modelled.
