@@ -6,13 +6,14 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from ..agents import AgentRegistry
-from ..models import AgentTask, PaperOrder, ResearchProposal, TaskStatus
+from ..models import AgentTask, Market, PaperOrder, ResearchProposal, TaskStatus, Timeframe
 from ..paper_broker import PaperBroker
 from ..risk import RiskManager
 from ..workflow import ResearchOrchestrator
 from ..config import settings
 from ..storage import SQLiteStore
 from ..experiment_registry import build_experiment_record
+from ..dataset_registry import build_dataset_record
 from ..strategy_registry import StrategyRegistry
 from ..strategy_evaluation import evaluate_registered_strategy, evaluate_with_untouched_holdout
 from ..agent_runtime import AgentPanelError, LLMProviderError, build_agent_runtime
@@ -27,6 +28,13 @@ paper_broker = PaperBroker()
 strategy_registry = StrategyRegistry()
 agent_runtime = build_agent_runtime(registry, settings)
 TRUSTED_MARKET_DATA_PROVIDER_CONFIGURED = False
+
+
+
+
+def _dataset_summary(dataset: dict) -> dict:
+    return {key: value for key, value in dataset.items() if key != "bars"}
+
 
 app.mount("/static", StaticFiles(directory="web"), name="static")
 
@@ -294,6 +302,58 @@ def research_swing(frames: dict[str, list[dict]]):
         return analyze_swing_setup(prepared)
     except (ValueError, TypeError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post("/api/datasets")
+def create_dataset(payload: dict):
+    """Validate and persist caller-supplied OHLCV bars with explicitly unverified provenance."""
+    import pandas as pd
+    from ..market_data import SuppliedBarsAdapter, assess_market_data
+
+    try:
+        market = Market(payload.get("market"))
+        timeframe = Timeframe(payload.get("timeframe"))
+        symbol = str(payload.get("symbol", "")).strip()
+        rows = payload.get("bars")
+        if not symbol:
+            raise ValueError("symbol is required")
+        if not isinstance(rows, list) or not rows:
+            raise ValueError("bars must be a non-empty list")
+        if len(rows) > 100_000:
+            raise ValueError("A maximum of 100000 bars is accepted per dataset")
+        frame, manifest = SuppliedBarsAdapter().load(rows, market, symbol, timeframe)
+        quality = assess_market_data(frame, manifest)
+        if quality["structure_status"] != "valid":
+            raise ValueError({"data_issues": quality["issues"]})
+        dataset = build_dataset_record(frame, manifest)
+        dataset["quality_assessment"] = quality
+        return _dataset_summary(store.save_dataset(dataset))
+    except (ValueError, TypeError, KeyError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.get("/api/datasets")
+def list_datasets(limit: int = 100):
+    try:
+        return [_dataset_summary(item) for item in store.list_datasets(limit=limit)]
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.get("/api/datasets/{dataset_id}")
+def get_dataset(dataset_id: str):
+    dataset = store.get_dataset(dataset_id)
+    if dataset is None:
+        raise HTTPException(status_code=404, detail="Dataset not found")
+    return _dataset_summary(dataset)
+
+
+@app.get("/api/datasets/{dataset_id}/bars")
+def get_dataset_bars(dataset_id: str):
+    dataset = store.get_dataset(dataset_id)
+    if dataset is None:
+        raise HTTPException(status_code=404, detail="Dataset not found")
+    return {"dataset_id": dataset_id, "bars": dataset["bars"]}
 
 
 @app.post("/api/data/validate")
