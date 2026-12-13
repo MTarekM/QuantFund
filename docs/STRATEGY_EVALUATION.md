@@ -36,7 +36,7 @@ Every evaluation (including the holdout split size, when used) is saved to the e
 - `GET /api/datasets` and `GET /api/datasets/{dataset_id}` list dataset metadata.
 - `GET /api/datasets/{dataset_id}/bars` retrieves stored bars.
 
-Stored user-supplied datasets remain unverified and cannot pass the paper-order provenance gate. A sweep can accept either `dataset_id` or inline `bars`; the two inputs are mutually exclusive, and metadata must match the stored dataset.
+Stored user-supplied datasets remain unverified and cannot pass the paper-order provenance gate. Single-strategy evaluations and full sweeps can accept either `dataset_id` or inline `bars`; the two inputs are mutually exclusive, and market/symbol/timeframe metadata must match the stored dataset.
 
 ## Run a full registered-strategy sweep
 
