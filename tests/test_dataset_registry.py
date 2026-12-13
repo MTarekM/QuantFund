@@ -189,3 +189,25 @@ def test_csv_dataset_import_converts_explicit_offsets_without_timezone_guess(mon
     dataset = response.json()
     bars = client.get(f"/api/datasets/{dataset['id']}/bars").json()["bars"]
     assert bars[0]["timestamp"] == "2025-01-01T08:00:00+00:00"
+
+
+def test_single_strategy_evaluation_can_reuse_persisted_dataset(monkeypatch):
+    from fastapi.testclient import TestClient
+    from quantfund import storage
+    from quantfund.api import main
+
+    monkeypatch.setattr(main, "store", storage.SQLiteStore("sqlite:///:memory:"))
+    client = TestClient(main.app)
+    dataset = client.post("/api/datasets", json={
+        "market": "US", "symbol": "TEST", "timeframe": "1d",
+        "bars": rows_from_frame(sample_bars()),
+    }).json()
+    response = client.post("/api/strategy-evaluations", json={
+        "dataset_id": dataset["id"],
+        "strategy_id": "ema_momentum",
+        "train_size": 100,
+        "test_size": 40,
+        "holdout_size": 40,
+    })
+    assert response.status_code == 200, response.text
+    assert response.json()["dataset_id"] == dataset["id"]
