@@ -986,7 +986,7 @@ def replay_experiment(experiment_id: str):
         if definition.version != original.get("strategy_version"):
             raise HTTPException(status_code=409, detail="Registered strategy version differs from the original experiment")
         import os
-        current_code_version = os.getenv("QUANTFUND_CODE_VERSION", "unknown")
+        current_code_version = os.getenv("QUANTFUND_CODE_VERSION") or "unknown"
         original_code_version = original.get("code_version", "unknown")
         if original_code_version not in {"unknown", current_code_version}:
             raise HTTPException(status_code=409, detail="Code version differs from the original experiment")
