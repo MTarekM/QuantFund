@@ -82,3 +82,10 @@ def test_experiment_list_limit_is_bounded():
         store.list_experiments(0)
     with pytest.raises(ValueError, match="limit"):
         store.list_experiments(501)
+
+
+def test_dataset_fingerprint_rejects_naive_timestamps():
+    frame = sample_frame()
+    frame.index = frame.index.tz_localize(None)
+    with pytest.raises(ValueError, match="timezone-aware"):
+        dataset_fingerprint(frame)
