@@ -224,6 +224,9 @@ def test_strategy_sweep_runs_all_registered_strategies_and_persists_batch(monkey
     assert {record["evaluation_mode"] for record in records} == {
         "walk_forward_plus_untouched_holdout"
     }
+    retrieved = client.get(f"/api/strategy-sweeps/{batch['research_batch_id']}")
+    assert retrieved.status_code == 200
+    assert retrieved.json()["experiment_count"] == 3
 
 
 def test_strategy_sweep_rejects_unknown_strategy_parameter_group(monkeypatch):
