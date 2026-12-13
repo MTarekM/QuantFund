@@ -186,3 +186,27 @@ def test_universe_files_load():
     egx, us = load_universe("egx"), load_universe("us")
     assert len(egx) > 200 and "COMI" in egx
     assert len(us) > 100 and all(":" in s for s in us)
+
+
+def test_tradingview_reader_parses_frames_without_network():
+    from quantfund.fund.data import _frame, _tv_daily
+
+    bars = {"s1": {"s": [{"i": 0, "v": [1704067200, 10, 11, 9, 10.5, 1000]},
+                         {"i": 1, "v": [1704153600, 10.5, 12, 10, 11.5, 2000]}]}}
+
+    class FakeWS:
+        def __init__(self):
+            self.sent, self.queue = [], ["~m~4~m~~h~1" + _frame("timescale_update", ["cs", bars]),
+                                         _frame("series_completed", ["cs", "s1"])]
+
+        def send(self, x):
+            self.sent.append(x)
+
+        def recv(self):
+            return self.queue.pop(0)
+
+    ws = FakeWS()
+    df = _tv_daily(ws, "EGX:COMI", 10)
+    assert list(df["close"]) == [10.5, 11.5]
+    assert "~m~4~m~~h~1" in ws.sent  # heartbeat echoed
+    assert not any("password" in s or "auth_token\",[\"ey" in s for s in ws.sent)

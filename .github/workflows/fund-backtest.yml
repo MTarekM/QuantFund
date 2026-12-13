@@ -24,7 +24,7 @@ jobs:
       - name: Install
         run: |
           pip install -e .
-          pip install "git+https://github.com/rongardF/tvdatafeed"
+          pip install "websocket-client>=1.6"
       - name: Fetch daily bars (anonymous, no login)
         run: |
           python -m quantfund.fund.cli fetch --market indices --out data/indices
