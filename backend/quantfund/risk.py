@@ -40,7 +40,7 @@ class RiskManager:
         max_notional = min(equity * settings.max_position_pct, available_exposure, risk_notional)
         if max_notional <= 0:
             reasons.append("No available risk or exposure budget.")
-        return RiskDecision(not approved_reasons(reasons), reasons, max_notional)
+        return RiskDecision(approved_reasons(reasons), reasons, max_notional)
 
 
 def approved_reasons(reasons: list[str]) -> bool:
