@@ -393,7 +393,7 @@ def backtest(payload: dict):
         frame = pd.DataFrame(rows)
         if "timestamp" not in frame:
             raise ValueError("Each bar requires a timestamp")
-        frame.index = pd.to_datetime(frame.pop("timestamp"), utc=True)
+        frame.index = parse_timestamps_utc(frame.pop("timestamp"))
         parameters = payload.get("parameters", {})
         if not isinstance(parameters, dict):
             raise ValueError("parameters must be an object")
@@ -546,7 +546,7 @@ def run_strategy_sweep(payload: dict):
         frame = pd.DataFrame(rows)
         if "timestamp" not in frame:
             raise ValueError("Each bar requires a timestamp")
-        frame.index = pd.to_datetime(frame.pop("timestamp"), utc=True, errors="raise")
+        frame.index = parse_timestamps_utc(frame.pop("timestamp"))
         train_size = payload.get("train_size")
         test_size = payload.get("test_size")
         step_size = payload.get("step_size")
@@ -717,7 +717,7 @@ def create_experiment(payload: dict):
         frame = pd.DataFrame(rows)
         if "timestamp" not in frame:
             raise ValueError("Each bar requires a timestamp")
-        frame.index = pd.to_datetime(frame.pop("timestamp"), utc=True, errors="raise")
+        frame.index = parse_timestamps_utc(frame.pop("timestamp"))
         parameters = payload.get("parameters", {})
         if not isinstance(parameters, dict):
             raise ValueError("parameters must be an object")
