@@ -13,6 +13,12 @@ class Settings(BaseSettings):
     max_trade_risk_pct: float = 0.005
     allowed_timeframes: str = "15m,4h,1d"
     markets: str = "EGX,US"
+    llm_provider: str = "openai_compatible"
+    llm_base_url: str = "https://api.openai.com/v1"
+    llm_api_key: str | None = None
+    llm_model: str = ""
+    llm_timeout_seconds: float = 30.0
+    llm_max_completion_tokens: int = 1200
 
     model_config = SettingsConfigDict(env_prefix="QUANTFUND_", env_file=".env", extra="ignore")
 
