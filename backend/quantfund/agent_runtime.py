@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import time
+from uuid import uuid4
 from typing import Literal, Protocol
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -15,6 +16,16 @@ from .agents import AgentRegistry
 
 class LLMProviderError(RuntimeError):
     """A provider request failed or returned an unusable response."""
+
+
+class AgentPanelError(LLMProviderError):
+    """A multi-agent panel failed after zero or more completed reviews."""
+
+    def __init__(self, message: str, *, panel_id: str, partial_results: list[dict], failed_agent_id: str):
+        super().__init__(message)
+        self.panel_id = panel_id
+        self.partial_results = partial_results
+        self.failed_agent_id = failed_agent_id
 
 
 class AgentAnalysisResult(BaseModel):
@@ -233,6 +244,92 @@ class AgentRuntime:
             },
             "execution_authority": "none",
             "warning": "LLM-generated research only. Verify every factual claim against source data; this output cannot authorize an order.",
+        }
+
+
+    def run_panel(
+        self,
+        question: str,
+        context: dict,
+        *,
+        participants: list[str] | None = None,
+        panel_id: str | None = None,
+    ) -> dict:
+        """Run sequential specialist reviews with CRO oversight and CIO synthesis."""
+        if not self.configured:
+            raise LLMProviderError("Agent panels require a configured LLM provider")
+        if not isinstance(question, str) or not question.strip() or len(question) > 4000:
+            raise ValueError("Panel question must contain 1–4000 characters")
+        if not isinstance(context, dict):
+            raise ValueError("Panel context must be a JSON object")
+        selected = participants or [
+            "research_director", "quant_researcher", "technical_analyst",
+            "backtesting", "cro", "cio",
+        ]
+        if not isinstance(selected, list) or not 3 <= len(selected) <= 6:
+            raise ValueError("A panel must contain between 3 and 6 specialist agents")
+        if len(set(selected)) != len(selected):
+            raise ValueError("Panel participants must be unique")
+        for agent_id in selected:
+            self.registry.get(agent_id)
+        if "cro" not in selected or selected[-1] != "cio":
+            raise ValueError("Every panel must include the CRO and finish with CIO synthesis")
+        if not isinstance(panel_id, str) or not panel_id:
+            panel_id = str(uuid4())
+
+        completed = []
+        for agent_id in selected:
+            stage_context = {
+                "panel_id": panel_id,
+                "panel_question": question,
+                "research_context": context,
+                "stage": "final_synthesis" if agent_id == "cio" else (
+                    "independent_risk_review" if agent_id == "cro" else "specialist_review"
+                ),
+                "prior_reviews": [
+                    {
+                        "agent_id": item["agent_id"],
+                        "analysis": item["result"]["agent_result"]["result"],
+                    }
+                    for item in completed
+                ],
+                "review_instruction": (
+                    "Independently analyze the original context. Challenge unsupported claims "
+                    "and explicitly identify missing evidence."
+                    if not completed else
+                    "Critically assess prior specialist reviews, identify disagreements, "
+                    "missing evidence and failure modes. Do not simply agree with earlier agents."
+                ),
+            }
+            try:
+                result = self.run(agent_id, stage_context)
+            except (LLMProviderError, ValueError) as exc:
+                raise AgentPanelError(
+                    str(exc), panel_id=panel_id, partial_results=completed,
+                    failed_agent_id=agent_id,
+                ) from exc
+            completed.append({"agent_id": agent_id, "result": result})
+
+        cro_review = next(item["result"] for item in completed if item["agent_id"] == "cro")
+        cio_synthesis = completed[-1]["result"]
+        return {
+            "panel_id": panel_id,
+            "question": question,
+            "participants": selected,
+            "reviews": completed,
+            "cro_review": cro_review,
+            "cio_synthesis": cio_synthesis,
+            "governance": {
+                "cro_review_included": True,
+                "cio_synthesis_last": True,
+                "consensus_is_not_approval": True,
+                "human_review_required": True,
+            },
+            "execution_authority": "none",
+            "warning": (
+                "Multi-agent research critique only. Agent agreement is not evidence of correctness, "
+                "does not override the independent risk gate and cannot authorize paper or live orders."
+            ),
         }
 
 
