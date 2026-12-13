@@ -63,7 +63,7 @@ def test_dataset_api_persists_and_reuses_dataset_for_sweep(monkeypatch):
     dataset = saved.json()
     assert dataset["row_count"] == 240
     assert dataset["provenance_status"] == "unverified_user_supplied"
-    assert dataset["manifest"]["source_timezone_name"] == "UTC"
+    assert dataset["manifest"]["source_timezone_name"] == "explicit_offsets"
     assert "bars" not in dataset
     assert len(client.get(f"/api/datasets/{dataset['id']}/bars").json()["bars"]) == 240
     sweep = client.post("/api/strategy-sweep", json={
