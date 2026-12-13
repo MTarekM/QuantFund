@@ -36,7 +36,7 @@ Agents produce structured proposals and evidence. They do not receive authority 
 - **API:** FastAPI service under `backend/quantfund/api`.
 - **Agent layer:** isolated role implementations under `backend/quantfund/agents`.
 - **Orchestration:** deterministic workflow state machine; LLM providers can be added behind an explicit interface.
-- **Research:** causal OHLCV features, multi-timeframe hypotheses and a conservative OHLCV backtester with next-bar entries, fees, slippage, bracket exits and stop-first intrabar handling.
+- **Research:** causal OHLCV features, multi-timeframe hypotheses, a conservative OHLCV backtester, and a provenance-aware market-data adapter contract with structural quality checks.
 - **Risk:** independent pre-trade and portfolio constraints.
 - **Paper broker:** simulated orders and fills only.
 - **Storage:** task and paper-order state is currently in memory; durable SQLite persistence is a next-stage requirement.
@@ -69,7 +69,7 @@ pytest
 
 Copy `.env.example` to `.env` and review every setting. The default environment is paper-only. No brokerage secrets are required or consumed.
 
-Market-data integrations are intentionally adapter-based. Until a licensed, validated EGX/US data source is configured, the system must label data as demo/unverified and must not treat demo output as a tradable signal.
+Market-data integrations are intentionally adapter-based. The current supplied-bars adapter does not connect to a remote provider. Its validation endpoint distinguishes structurally valid bars from verified provenance; user-supplied bars always remain unverified and are not eligible for paper orders. Until licensed EGX/US sources, corporate-action policies, exchange calendars and provider-specific checks are configured, the system must not label data as validated.
 
 ## Research integrity rules
 
@@ -84,6 +84,6 @@ Market-data integrations are intentionally adapter-based. Until a licensed, vali
 
 ## Current release status
 
-This is an early engineering foundation: API, role registry, governed task workflow, baseline risk checks, simulated paper broker, causal indicators, a basic cost-aware backtester, dashboard and tests. Backtest assumptions are simplified and do not yet model exchange-specific taxes, corporate actions, liquidity/market impact or walk-forward experiment orchestration. It is not yet connected to validated live market feeds or production LLMs. Do not interpret seeded/demo data or example strategy outputs as investment recommendations.
+This is an early engineering foundation: API, role registry, governed task workflow, baseline risk checks, simulated paper broker, causal indicators, a basic cost-aware backtester, dashboard and tests. Backtest assumptions are simplified and do not yet model exchange-specific taxes, corporate actions, liquidity/market impact or walk-forward experiment orchestration. Market-data validation currently checks supplied OHLCV structure but does not verify provider identity, licensing, completeness against exchange calendars or adjustment correctness. It is not yet connected to validated live market feeds or production LLMs. Do not interpret seeded/demo data or example strategy outputs as investment recommendations.
 
 See [docs/ROADMAP.md](docs/ROADMAP.md) and [docs/GOVERNANCE.md](docs/GOVERNANCE.md).
