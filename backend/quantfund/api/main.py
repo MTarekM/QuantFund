@@ -322,7 +322,10 @@ def create_dataset(payload: dict):
             raise ValueError("bars must be a non-empty list")
         if len(rows) > 100_000:
             raise ValueError("A maximum of 100000 bars is accepted per dataset")
-        frame, manifest = SuppliedBarsAdapter().load(rows, market, symbol, timeframe)
+        frame, manifest = SuppliedBarsAdapter().load(
+            rows, market, symbol, timeframe,
+            source_timezone_name=str(payload.get("source_timezone_name", "explicit_offsets")),
+        )
         quality = assess_market_data(frame, manifest)
         if quality["structure_status"] != "valid":
             raise ValueError({"data_issues": quality["issues"]})
@@ -391,7 +394,8 @@ async def create_dataset_from_csv(
         parsed_market = Market(market)
         parsed_timeframe = Timeframe(timeframe)
         loaded, manifest = SuppliedBarsAdapter().load(
-            rows, parsed_market, symbol, parsed_timeframe
+            rows, parsed_market, symbol, parsed_timeframe,
+            source_timezone_name=timezone_name or "explicit_offsets",
         )
         quality = assess_market_data(loaded, manifest)
         if quality["structure_status"] != "valid":
@@ -443,7 +447,10 @@ def validate_market_data(payload: dict):
         rows = payload.get("bars")
         if not isinstance(rows, list) or not rows:
             raise ValueError("bars must be a non-empty list")
-        frame, manifest = SuppliedBarsAdapter().load(rows, market, symbol, timeframe)
+        frame, manifest = SuppliedBarsAdapter().load(
+            rows, market, symbol, timeframe,
+            source_timezone_name=str(payload.get("source_timezone_name", "explicit_offsets")),
+        )
         return assess_market_data(frame, manifest)
     except (ValueError, TypeError, KeyError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
