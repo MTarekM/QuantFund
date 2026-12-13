@@ -24,7 +24,8 @@
 - Indicator and feature library for 15m, 4h and daily data.
 - Hypothesis registry with pre-registered acceptance criteria.
 - Event-driven backtester with realistic fees, taxes, spread, slippage and liquidity.
-- Chronological walk-forward and untouched holdout evaluation.
+- Chronological expanding-window walk-forward evaluator with per-decision causal signal callbacks (implemented as a Python research module; not yet exposed as an HTTP endpoint).
+- Untouched holdout evaluation remains required after model selection.
 - Benchmark, regime, robustness, parameter-sensitivity and multiple-testing reports.
 
 ## Phase 3 — Agent intelligence
