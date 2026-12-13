@@ -150,8 +150,10 @@ def test_openai_compatible_provider_handles_refusals_and_incomplete_output():
 
 def test_agent_analysis_api_reports_fallback_and_has_no_execution_authority(monkeypatch):
     from fastapi.testclient import TestClient
+    from quantfund import storage
     from quantfund.api import main
 
+    monkeypatch.setattr(main, "store", storage.SQLiteStore("sqlite:///:memory:"))
     monkeypatch.setattr(main, "agent_runtime", AgentRuntime(main.registry))
     client = TestClient(main.app)
     status = client.get("/api/ai/status")
@@ -177,8 +179,10 @@ def test_agent_analysis_api_reports_fallback_and_has_no_execution_authority(monk
 
 def test_agent_analysis_api_persists_llm_run(monkeypatch):
     from fastapi.testclient import TestClient
+    from quantfund import storage
     from quantfund.api import main
 
+    monkeypatch.setattr(main, "store", storage.SQLiteStore("sqlite:///:memory:"))
     provider = FakeProvider()
     monkeypatch.setattr(main, "agent_runtime", AgentRuntime(main.registry, provider))
     client = TestClient(main.app)
@@ -193,8 +197,10 @@ def test_agent_analysis_api_persists_llm_run(monkeypatch):
 
 def test_failed_llm_provider_call_is_audited(monkeypatch):
     from fastapi.testclient import TestClient
+    from quantfund import storage
     from quantfund.api import main
 
+    monkeypatch.setattr(main, "store", storage.SQLiteStore("sqlite:///:memory:"))
     class FailingProvider(FakeProvider):
         def generate_json(self, **kwargs):
             raise LLMProviderError("provider timeout")
