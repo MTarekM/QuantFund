@@ -85,6 +85,15 @@ class ExecutionResearchAgent(BaseAgent):
         return self.envelope({"status": "paper_simulation_only", "live_execution": False})
 
 
+class CTOAgent(BaseAgent):
+    agent_id, name = "cto", "Chief Technology Officer"
+    mandate = "Own platform architecture, reliability, security and engineering standards."
+
+    def run(self, context: dict) -> dict:
+        return self.envelope({"checks": ["service_health", "data_lineage", "secrets_hygiene",
+                                         "reproducible_builds"], "status": "engineering_review"})
+
+
 class ComplianceAuditAgent(BaseAgent):
     agent_id, name = "compliance_audit", "Compliance & Audit"
     mandate = "Check provenance, permissions, model versions and audit completeness."
@@ -97,7 +106,7 @@ class AgentRegistry:
     def __init__(self):
         agents = [CIOAgent(), ResearchDirectorAgent(), QuantResearchAgent(), TechnicalAnalystAgent(),
                   MLScientistAgent(), DataEngineerAgent(), BacktestingAgent(), PortfolioManagerAgent(),
-                  CROAgent(), ExecutionResearchAgent(), ComplianceAuditAgent()]
+                  CROAgent(), ExecutionResearchAgent(), CTOAgent(), ComplianceAuditAgent()]
         self._agents = {agent.agent_id: agent for agent in agents}
 
     def list(self) -> list[dict]:
