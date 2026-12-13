@@ -163,5 +163,47 @@ def test_agent_analysis_api_reports_fallback_and_has_no_execution_authority(monk
     assert response.status_code == 200
     assert response.json()["analysis_mode"] == "deterministic_fallback"
     assert response.json()["execution_authority"] == "none"
+    run_id = response.json()["run_id"]
+    stored = client.get(f"/api/agent-runs/{run_id}")
+    assert stored.status_code == 200
+    assert stored.json()["status"] == "completed"
+    assert stored.json()["analysis_mode"] == "deterministic_fallback"
+    assert len(stored.json()["request_sha256"]) == 64
+    assert len(stored.json()["response_sha256"]) == 64
+    assert client.get("/api/agent-runs").json()[0]["id"] == run_id
     unknown = client.post("/api/agents/not_an_agent/analyze", json={"context": {}})
     assert unknown.status_code == 404
+
+
+def test_agent_analysis_api_persists_llm_run(monkeypatch):
+    from fastapi.testclient import TestClient
+    from quantfund.api import main
+
+    provider = FakeProvider()
+    monkeypatch.setattr(main, "agent_runtime", AgentRuntime(main.registry, provider))
+    client = TestClient(main.app)
+    response = client.post("/api/agents/cro/analyze", json={"context": {"risk": "review"}})
+    assert response.status_code == 200
+    run_id = response.json()["run_id"]
+    record = client.get(f"/api/agent-runs/{run_id}").json()
+    assert record["analysis_mode"] == "llm"
+    assert record["request_sha256"] == response.json()["runtime"]["request_sha256"]
+    assert record["response_sha256"] == response.json()["runtime"]["response_sha256"]
+
+
+def test_failed_llm_provider_call_is_audited(monkeypatch):
+    from fastapi.testclient import TestClient
+    from quantfund.api import main
+
+    class FailingProvider(FakeProvider):
+        def generate_json(self, **kwargs):
+            raise LLMProviderError("provider timeout")
+
+    monkeypatch.setattr(main, "agent_runtime", AgentRuntime(main.registry, FailingProvider()))
+    client = TestClient(main.app)
+    response = client.post("/api/agents/cro/analyze", json={"context": {"risk": "review"}})
+    assert response.status_code == 503
+    records = client.get("/api/agent-runs").json()
+    assert records[0]["status"] == "failed"
+    assert records[0]["agent_id"] == "cro"
+    assert records[0]["execution_authority"] == "none"
