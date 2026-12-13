@@ -1,14 +1,18 @@
 # QuantFund roadmap
 
-## Phase 0 — Foundation (current)
+## Phase 0 — Foundation (implemented starter scope)
 - Repository structure, FastAPI service and starter dashboard.
-- Eleven specialist roles with explicit mandates and no execution authority.
+- Twelve registered specialist roles with explicit mandates and no execution authority.
 - Task creation, specialist dispatch, audit events and human review.
+- SQLite persistence for research tasks, task audit history and simulated paper orders.
+- Provenance-aware supplied-data validation contract; no remote market feed is bundled.
+- Basic next-bar OHLCV backtester with fees, slippage and conservative stop/target handling.
 - Independent deterministic risk gate.
 - Simulated paper broker with slippage and data-validation guard.
 - Basic test suite.
 
-## Phase 1 — Reliable data
+## Phase 1 — Reliable data (next)
+- Upgrade SQLite storage with schema migrations, backup/restore and explicit concurrency controls before multi-worker deployment.
 - Select licensed EGX and US market-data providers.
 - Implement symbol master, exchange calendars, timezone normalization and corporate-action handling.
 - Add historical and streaming adapters with provenance metadata.
