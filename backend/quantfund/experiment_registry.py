@@ -3,11 +3,12 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 from datetime import datetime, timezone
 from uuid import uuid4
 
 import pandas as pd
+
+from .config import settings
 
 
 def dataset_fingerprint(frame: pd.DataFrame) -> str:
@@ -66,7 +67,7 @@ def build_experiment_record(
         "dataset_sha256": fingerprint,
         "provider_label": provider,
         "provenance_status": "unverified_user_supplied",
-        "code_version": os.getenv("QUANTFUND_CODE_VERSION") or "unknown",
+        "code_version": settings.code_version or "unknown",
         "metrics": {key: value for key, value in result.items() if key != "trades"},
         "trade_count": result.get("trade_count", 0),
         "trades": result.get("trades", []),
