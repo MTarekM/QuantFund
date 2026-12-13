@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from numbers import Integral
 
 import pandas as pd
 
@@ -29,6 +30,10 @@ def walk_forward_backtest(
     fold returns must not be interpreted as one compounded portfolio track.
     """
     validate_ohlcv(frame)
+    if not isinstance(frame.index, pd.DatetimeIndex):
+        raise ValueError("Walk-forward data must use a DatetimeIndex")
+    if frame.index.tz is None:
+        raise ValueError("Walk-forward timestamps must be timezone-aware")
     if not callable(signal_function):
         raise ValueError("signal_function must be callable")
     if isinstance(train_size, bool) or not isinstance(train_size, int) or train_size < 2:
@@ -55,9 +60,9 @@ def walk_forward_backtest(
             global_end = test_start - 1 + local_position
             history = frame.iloc[:global_end + 1].copy()
             signal = signal_function(history)
-            if isinstance(signal, bool) or not isinstance(signal, int) or signal not in (-1, 0, 1):
+            if isinstance(signal, bool) or not isinstance(signal, Integral) or int(signal) not in (-1, 0, 1):
                 raise ValueError("signal_function must return integer -1, 0 or 1")
-            signals.append(signal)
+            signals.append(int(signal))
         fold["signal"] = signals
         result = run_backtest(fold, signal_column="signal", **parameters)
         fold_results.append({
