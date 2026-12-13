@@ -243,7 +243,7 @@ def test_agent_panel_requires_cro_and_final_cio_and_rejects_bad_participants():
 def test_agent_panel_failure_preserves_completed_reviews():
     class FailingProvider(FakeProvider):
         def generate_json(self, **kwargs):
-            if len(self.calls) == 2:
+            if len(self.calls) == 1:
                 raise LLMProviderError("provider timeout")
             return super().generate_json(**kwargs)
 
@@ -284,7 +284,7 @@ def test_agent_panel_api_records_partial_failure(monkeypatch):
 
     class FailingProvider(FakeProvider):
         def generate_json(self, **kwargs):
-            if len(self.calls) == 1:
+            if len(self.calls) == 0:
                 raise LLMProviderError("provider unavailable")
             return super().generate_json(**kwargs)
 
