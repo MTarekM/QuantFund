@@ -181,3 +181,17 @@ def test_portfolio_risk_api_rejects_cross_market_without_fx(monkeypatch):
     response = client.post("/api/portfolio/risk", json={"dataset_ids": ids})
     assert response.status_code == 422
     assert "FX conversion" in response.text
+
+
+def test_portfolio_drawdown_includes_initial_capital_peak():
+    index = pd.date_range("2025-01-01", periods=40, freq="D", tz="UTC")
+    close = pd.Series([100.0, 90.0] + [90.0 + i for i in range(1, 39)], index=index)
+    frame = pd.DataFrame({
+        "Open": close,
+        "High": close * 1.01,
+        "Low": close * 0.99,
+        "Close": close,
+        "Volume": 1000.0,
+    }, index=index)
+    result = analyze_portfolio_risk({"AAA": frame})
+    assert result["maximum_drawdown_pct"] <= -10.0
