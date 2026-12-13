@@ -10,6 +10,8 @@ from ..workflow import ResearchOrchestrator
 from ..config import settings
 from ..storage import SQLiteStore
 from ..experiment_registry import build_experiment_record
+from ..strategy_registry import StrategyRegistry
+from ..strategy_evaluation import evaluate_registered_strategy
 
 app = FastAPI(title="QuantFund", version="0.1.0",
               description="Governed multi-agent quantitative research and paper trading. No live execution.")
@@ -18,6 +20,7 @@ store = SQLiteStore(settings.database_url)
 orchestrator = ResearchOrchestrator(store=store)
 risk_manager = RiskManager()
 paper_broker = PaperBroker()
+strategy_registry = StrategyRegistry()
 TRUSTED_MARKET_DATA_PROVIDER_CONFIGURED = False
 
 app.mount("/static", StaticFiles(directory="web"), name="static")
@@ -180,6 +183,83 @@ def backtest(payload: dict):
         if unknown:
             raise ValueError(f"Unknown backtest parameters: {sorted(unknown)}")
         return run_backtest(frame, **parameters)
+    except (ValueError, TypeError, KeyError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.get("/api/strategies")
+def list_strategies():
+    """List reviewed, versioned strategies; no client-supplied code is accepted."""
+    return strategy_registry.list()
+
+
+@app.post("/api/strategy-evaluations")
+def create_strategy_evaluation(payload: dict):
+    """Run and persist a causal walk-forward evaluation of a registered strategy."""
+    import pandas as pd
+
+    rows = payload.get("bars")
+    if not isinstance(rows, list) or not rows:
+        raise HTTPException(status_code=422, detail="bars must be a non-empty list")
+    try:
+        market = str(payload.get("market", "")).upper()
+        timeframe = str(payload.get("timeframe", ""))
+        symbol = str(payload.get("symbol", "")).strip()
+        strategy_id = str(payload.get("strategy_id", "")).strip()
+        if market not in {"EGX", "US"}:
+            raise ValueError("market must be EGX or US")
+        if timeframe not in {"15m", "4h", "1d"}:
+            raise ValueError("timeframe must be 15m, 4h or 1d")
+        if not symbol or not strategy_id:
+            raise ValueError("symbol and strategy_id are required")
+        frame = pd.DataFrame(rows)
+        if "timestamp" not in frame:
+            raise ValueError("Each bar requires a timestamp")
+        frame.index = pd.to_datetime(frame.pop("timestamp"), utc=True, errors="raise")
+        train_size = payload.get("train_size")
+        test_size = payload.get("test_size")
+        step_size = payload.get("step_size")
+        for name, value in (("train_size", train_size), ("test_size", test_size)):
+            if isinstance(value, bool) or not isinstance(value, int):
+                raise ValueError(f"{name} must be an integer")
+        if step_size is not None and (isinstance(step_size, bool) or not isinstance(step_size, int)):
+            raise ValueError("step_size must be an integer")
+        strategy_parameters = payload.get("strategy_parameters", {})
+        backtest_parameters = payload.get("backtest_parameters", {})
+        if not isinstance(strategy_parameters, dict) or not isinstance(backtest_parameters, dict):
+            raise ValueError("strategy_parameters and backtest_parameters must be objects")
+        result = evaluate_registered_strategy(
+            frame,
+            registry=strategy_registry,
+            strategy_id=strategy_id,
+            strategy_parameters=strategy_parameters,
+            train_size=train_size,
+            test_size=test_size,
+            step_size=step_size,
+            backtest_parameters=backtest_parameters,
+        )
+        definition = strategy_registry.get(strategy_id)
+        experiment = build_experiment_record(
+            frame=frame,
+            result=result,
+            market=market,
+            symbol=symbol,
+            timeframe=timeframe,
+            strategy=strategy_id,
+            strategy_version=definition.version,
+            parameters={
+                "strategy_parameters": result["strategy"]["resolved_parameters"],
+                "train_size": train_size,
+                "test_size": test_size,
+                "step_size": step_size if step_size is not None else test_size,
+                "backtest_parameters": backtest_parameters,
+            },
+            dataset_id=payload.get("dataset_id"),
+            provider=payload.get("provider"),
+        )
+        experiment["evaluation_mode"] = "walk_forward"
+        experiment["provenance_status"] = "unverified_user_supplied"
+        return store.save_experiment(experiment)
     except (ValueError, TypeError, KeyError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
