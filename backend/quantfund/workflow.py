@@ -18,8 +18,6 @@ class ResearchOrchestrator:
         self.tasks[task.id] = task
         if self.store:
             self.store.save_task(task)
-        if self.store:
-            self.store.save_task(task)
         return task
 
     def run_task(self, task_id: str) -> AgentTask:
@@ -28,6 +26,8 @@ class ResearchOrchestrator:
             raise ValueError(f"Task cannot run from status {task.status.value}")
         task.status = TaskStatus.RUNNING
         task.audit.append({"event": "task_started"})
+        if self.store:
+            self.store.save_task(task)
         try:
             agent = self.registry.get(task.assigned_agent)
             task.result = agent.run({"objective": task.objective, "symbols": task.symbols,
@@ -39,4 +39,6 @@ class ResearchOrchestrator:
             task.status = TaskStatus.FAILED
             task.result = {"error": str(exc)}
             task.audit.append({"event": "agent_failed"})
+        if self.store:
+            self.store.save_task(task)
         return task
