@@ -42,3 +42,10 @@ def test_missing_timestamp_is_rejected():
         assert "timestamp" in str(exc)
     else:
         raise AssertionError("Missing timestamp must be rejected")
+
+def test_missing_ohlcv_column_returns_quality_failure_not_server_error():
+    rows = supplied_frame().reset_index(names="timestamp").drop(columns=["Volume"]).to_dict("records")
+    loaded, manifest = SuppliedBarsAdapter().load(rows, Market.US, "AAPL", Timeframe.H4)
+    result = assess_market_data(loaded, manifest)
+    assert result["structure_status"] == "invalid"
+    assert any("Volume" in issue for issue in result["issues"])
