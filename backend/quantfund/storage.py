@@ -73,12 +73,22 @@ class SQLiteStore:
                     status TEXT NOT NULL,
                     request_sha256 TEXT,
                     response_sha256 TEXT,
+                    panel_id TEXT,
                     payload TEXT NOT NULL
                 )
             """)
+            agent_columns = {
+                row["name"] for row in connection.execute("PRAGMA table_info(agent_runs)")
+            }
+            if "panel_id" not in agent_columns:
+                connection.execute("ALTER TABLE agent_runs ADD COLUMN panel_id TEXT")
             connection.execute("""
                 CREATE INDEX IF NOT EXISTS idx_agent_runs_created
                 ON agent_runs(created_at DESC)
+            """)
+            connection.execute("""
+                CREATE INDEX IF NOT EXISTS idx_agent_runs_panel_created
+                ON agent_runs(panel_id, created_at ASC)
             """)
             connection.execute("""
                 CREATE TABLE IF NOT EXISTS experiment_runs (
@@ -185,27 +195,60 @@ class SQLiteStore:
 
     def save_agent_run(self, run: dict) -> dict:
         """Persist one specialist analysis result or provider failure."""
+        return self.save_agent_runs([run])[0]
+
+    def save_agent_runs(self, runs: list[dict]) -> list[dict]:
+        """Persist a complete panel audit batch in one transaction."""
         import json
 
+        if not isinstance(runs, list) or not runs:
+            raise ValueError("runs must be a non-empty list")
         required = {"id", "agent_id", "created_at", "status", "analysis_mode"}
-        if not isinstance(run, dict) or not required.issubset(run):
-            raise ValueError("Agent run is missing required audit fields")
-        payload = json.dumps(run, sort_keys=True, separators=(",", ":"), allow_nan=False)
+        rows = []
+        for run in runs:
+            if not isinstance(run, dict) or not required.issubset(run):
+                raise ValueError("Agent run is missing required audit fields")
+            payload = json.dumps(run, sort_keys=True, separators=(",", ":"), allow_nan=False)
+            rows.append((
+                run["id"], run["agent_id"], run["created_at"], run["status"],
+                run.get("request_sha256"), run.get("response_sha256"),
+                run.get("panel_id"), payload,
+            ))
         connection = self._connect()
         try:
-            connection.execute(
+            connection.executemany(
                 """INSERT INTO agent_runs(id, agent_id, created_at, status,
-                   request_sha256, response_sha256, payload)
-                   VALUES (?, ?, ?, ?, ?, ?, ?)
+                   request_sha256, response_sha256, panel_id, payload)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                    ON CONFLICT(id) DO NOTHING""",
-                (run["id"], run["agent_id"], run["created_at"], run["status"],
-                 run.get("request_sha256"), run.get("response_sha256"), payload),
+                rows,
             )
             connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
         finally:
             if self._memory_connection is None:
                 connection.close()
-        return run
+        return runs
+
+    def list_agent_runs_by_panel(self, panel_id: str) -> list[dict]:
+        """Retrieve all specialist records from one agent panel."""
+        import json
+
+        if not isinstance(panel_id, str) or not panel_id.strip():
+            raise ValueError("panel_id is required")
+        connection = self._connect()
+        try:
+            rows = connection.execute(
+                """SELECT payload FROM agent_runs WHERE panel_id=?
+                   ORDER BY created_at ASC, id ASC""",
+                (panel_id,),
+            ).fetchall()
+            return [json.loads(row["payload"]) for row in rows]
+        finally:
+            if self._memory_connection is None:
+                connection.close()
 
     def get_agent_run(self, run_id: str) -> dict | None:
         import json
