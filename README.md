@@ -26,6 +26,7 @@ QuantFund is designed as a research organization rather than a chart dashboard. 
 | Portfolio Manager | Converts approved research into paper allocations |
 | Chief Risk Officer | Enforces exposure, drawdown and trade-risk limits; can veto |
 | Execution Researcher | Models fills, spreads, slippage and liquidity |
+| CTO | Owns platform architecture, reliability, security and engineering standards |
 | Compliance & Audit | Checks permissions, provenance and complete audit records |
 
 Agents produce structured proposals and evidence. They do not receive authority to bypass risk checks or place real orders.
