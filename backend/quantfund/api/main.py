@@ -383,7 +383,7 @@ async def create_dataset_from_csv(
         else:
             index = pd.DatetimeIndex([stamp.tz_convert("UTC") for stamp in parsed])
         frame = pd.DataFrame({
-            column: pd.to_numeric(csv_frame[source], errors="raise")
+            column: pd.to_numeric(csv_frame[source], errors="raise").to_numpy()
             for column, source in selected.items() if column != "timestamp"
         }, index=index)
         frame.index.name = "timestamp"
