@@ -48,6 +48,7 @@
 ## Phase 5 — Production hardening
 - Optional shared API-key authentication with signed eight-hour browser sessions (implemented baseline; full IAM and rate limiting remain future work).
 - Non-root Docker image and localhost-bound, persistent-volume single-process Compose deployment (implemented starter deployment).
+- Online SQLite backup utility with integrity verification and SHA-256 report (implemented; off-host retention and restore drills remain operational tasks).
 - PostgreSQL, Redis queue and worker isolation.
 - Authentication, roles, secrets management and audit retention.
 - Observability, alerting, backup/restore and disaster recovery.
