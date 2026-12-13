@@ -56,9 +56,11 @@ def _request_is_authenticated(request: Request) -> bool:
     if not secret:
         return True
     header_key = request.headers.get("X-API-Key", "")
-    if header_key and secrets.compare_digest(header_key, secret):
+    if header_key and len(header_key) <= 512 and secrets.compare_digest(header_key, secret):
         return True
     token = request.cookies.get(SESSION_COOKIE, "")
+    if len(token) > 256:
+        return False
     try:
         raw_timestamp, signature = token.split(".", 1)
         timestamp = int(raw_timestamp)
@@ -106,7 +108,7 @@ def auth_login(payload: dict, request: Request, response: Response):
     if not secret:
         return {"auth_required": False, "authenticated": True}
     supplied = payload.get("api_key")
-    if not isinstance(supplied, str) or not secrets.compare_digest(supplied, secret):
+    if not isinstance(supplied, str) or len(supplied) > 512 or not secrets.compare_digest(supplied, secret):
         raise HTTPException(status_code=401, detail="Invalid API key")
     timestamp = int(time.time())
     token = f"{timestamp}.{_session_signature(timestamp)}"
