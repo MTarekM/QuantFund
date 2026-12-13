@@ -274,8 +274,8 @@ class AgentRuntime:
             raise ValueError("Panel participants must be unique")
         for agent_id in selected:
             self.registry.get(agent_id)
-        if "cro" not in selected or selected[-1] != "cio":
-            raise ValueError("Every panel must include the CRO and finish with CIO synthesis")
+        if selected[-2:] != ["cro", "cio"]:
+            raise ValueError("Every panel must end with CRO review followed by CIO synthesis")
         if not isinstance(panel_id, str) or not panel_id:
             panel_id = str(uuid4())
 
