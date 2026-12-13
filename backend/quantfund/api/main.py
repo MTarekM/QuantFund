@@ -268,12 +268,15 @@ def create_strategy_evaluation(payload: dict):
                 "train_size": train_size,
                 "test_size": test_size,
                 "step_size": step_size if step_size is not None else test_size,
+                "holdout_size": holdout_size,
                 "backtest_parameters": backtest_parameters,
             },
             dataset_id=payload.get("dataset_id"),
             provider=payload.get("provider"),
         )
-        experiment["evaluation_mode"] = (\n            "walk_forward_plus_untouched_holdout" if holdout_size is not None else "walk_forward"\n        )
+        experiment["evaluation_mode"] = (
+            "walk_forward_plus_untouched_holdout" if holdout_size is not None else "walk_forward"
+        )
         experiment["provenance_status"] = "unverified_user_supplied"
         return store.save_experiment(experiment)
     except (ValueError, TypeError, KeyError) as exc:
