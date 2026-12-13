@@ -66,6 +66,21 @@ class SQLiteStore:
                 )
             """)
             connection.execute("""
+                CREATE TABLE IF NOT EXISTS experiment_runs (
+                    id TEXT PRIMARY KEY,
+                    created_at TEXT NOT NULL,
+                    market TEXT NOT NULL,
+                    symbol TEXT NOT NULL,
+                    strategy TEXT NOT NULL,
+                    dataset_sha256 TEXT NOT NULL,
+                    payload TEXT NOT NULL
+                )
+            """)
+            connection.execute("""
+                CREATE INDEX IF NOT EXISTS idx_experiment_runs_created
+                ON experiment_runs(created_at DESC)
+            """)
+            connection.execute("""
                 CREATE INDEX IF NOT EXISTS idx_paper_orders_created
                 ON paper_orders(created_at DESC)
             """)
@@ -137,6 +152,56 @@ class SQLiteStore:
                 "SELECT payload FROM paper_orders ORDER BY created_at DESC, id"
             ).fetchall()
             return [PaperOrder.model_validate_json(row["payload"]) for row in rows]
+        finally:
+            if self._memory_connection is None:
+                connection.close()
+
+    def save_experiment(self, experiment: dict) -> dict:
+        """Persist a completed backtest and its immutable reproducibility metadata."""
+        import json
+
+        connection = self._connect()
+        try:
+            connection.execute(
+                """INSERT INTO experiment_runs(id, created_at, market, symbol,
+                   strategy, dataset_sha256, payload) VALUES (?, ?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(id) DO NOTHING""",
+                (experiment["id"], experiment["created_at"], experiment["market"],
+                 experiment["symbol"], experiment["strategy"],
+                 experiment["dataset_sha256"],
+                 json.dumps(experiment, sort_keys=True, separators=(",", ":"))),
+            )
+            connection.commit()
+        finally:
+            if self._memory_connection is None:
+                connection.close()
+        return experiment
+
+    def get_experiment(self, experiment_id: str) -> dict | None:
+        import json
+
+        connection = self._connect()
+        try:
+            row = connection.execute(
+                "SELECT payload FROM experiment_runs WHERE id=?", (experiment_id,)
+            ).fetchone()
+            return json.loads(row["payload"]) if row else None
+        finally:
+            if self._memory_connection is None:
+                connection.close()
+
+    def list_experiments(self, limit: int = 100) -> list[dict]:
+        import json
+
+        if not 1 <= limit <= 500:
+            raise ValueError("limit must be between 1 and 500")
+        connection = self._connect()
+        try:
+            rows = connection.execute(
+                "SELECT payload FROM experiment_runs ORDER BY created_at DESC, id DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+            return [json.loads(row["payload"]) for row in rows]
         finally:
             if self._memory_connection is None:
                 connection.close()
