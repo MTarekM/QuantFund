@@ -17,6 +17,7 @@ store = SQLiteStore(settings.database_url)
 orchestrator = ResearchOrchestrator(store=store)
 risk_manager = RiskManager()
 paper_broker = PaperBroker()
+TRUSTED_MARKET_DATA_PROVIDER_CONFIGURED = False
 
 app.mount("/static", StaticFiles(directory="web"), name="static")
 
@@ -77,13 +78,20 @@ def review_task(task_id: str, decision: str):
 @app.post("/api/risk/review")
 def review_risk(proposal: ResearchProposal, equity: float = 100_000, gross_exposure: float = 0):
     decision = risk_manager.review(proposal, equity, gross_exposure)
-    return {"approved": decision.approved, "reasons": decision.reasons,
+    reasons = list(decision.reasons)
+    if not TRUSTED_MARKET_DATA_PROVIDER_CONFIGURED:
+        reasons.append("No trusted market-data provider is configured; provenance cannot be verified.")
+    return {"approved": decision.approved and TRUSTED_MARKET_DATA_PROVIDER_CONFIGURED,
+            "reasons": reasons,
             "max_notional": round(decision.max_notional, 2), "paper_only": True}
 
 
 @app.post("/api/paper/orders", response_model=PaperOrder)
 def create_paper_order(proposal: ResearchProposal, equity: float = 100_000,
                        gross_exposure: float = 0):
+    if not TRUSTED_MARKET_DATA_PROVIDER_CONFIGURED:
+        raise HTTPException(status_code=503,
+                            detail="Paper order submission is disabled until a trusted market-data provider is configured.")
     decision = risk_manager.review(proposal, equity, gross_exposure)
     if not decision.approved:
         raise HTTPException(status_code=422, detail={"risk_rejected": decision.reasons})
@@ -187,4 +195,5 @@ def status():
         "task_count": len(store.list_tasks()),
         "paper_order_count": len(store.list_orders()),
         "persistence": "sqlite",
+        "trusted_market_data_provider_configured": TRUSTED_MARKET_DATA_PROVIDER_CONFIGURED,
     }
