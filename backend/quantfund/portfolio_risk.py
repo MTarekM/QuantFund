@@ -28,7 +28,7 @@ def analyze_portfolio_risk(
     symbols = list(frames)
     if len(symbols) > 25 or len(set(symbols)) != len(symbols):
         raise ValueError("Provide between 1 and 25 unique symbols")
-    if not math.isfinite(float(initial_equity)) or initial_equity <= 0:
+    if isinstance(initial_equity, bool) or not math.isfinite(float(initial_equity)) or initial_equity <= 0:
         raise ValueError("initial_equity must be a finite positive number")
     if isinstance(periods_per_year, bool) or not isinstance(periods_per_year, int) or periods_per_year < 1:
         raise ValueError("periods_per_year must be a positive integer")
@@ -40,6 +40,9 @@ def analyze_portfolio_risk(
         validate_ohlcv(frame)
         if not isinstance(frame.index, pd.DatetimeIndex) or frame.index.tz is None:
             raise ValueError(f"{symbol} timestamps must be timezone-aware")
+        numeric_ohlcv = frame[["Open", "High", "Low", "Close", "Volume"]].to_numpy(dtype=float)
+        if not np.isfinite(numeric_ohlcv).all():
+            raise ValueError(f"{symbol} OHLCV values must be finite")
         index = frame.index.tz_convert("UTC")
         close = pd.Series(frame["Close"].astype(float).to_numpy(), index=index, name=symbol)
         if not np.isfinite(close.to_numpy()).all() or (close <= 0).any():
@@ -60,7 +63,7 @@ def analyze_portfolio_risk(
             raise ValueError("weights must contain exactly one value for every supplied symbol")
         target_weights = {}
         for symbol, value in weights.items():
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+            if isinstance(value, (bool, np.bool_)) or not isinstance(value, (int, float, np.integer, np.floating)) or not math.isfinite(float(value)):
                 raise ValueError(f"Weight for {symbol} must be finite")
             if value < 0:
                 raise ValueError("Short weights are not supported by this long-only risk model")
@@ -117,8 +120,13 @@ def analyze_portfolio_risk(
         "rebalance_assumption": "daily close rebalancing to target weights",
         "costs_included": False,
         "correlation_matrix": {
-            symbol: {other: round(float(asset_returns[symbol].corr(asset_returns[other])), 6)
-                     for other in symbols}
+            symbol: {
+                other: (
+                    round(float(asset_returns[symbol].corr(asset_returns[other])), 6)
+                    if pd.notna(asset_returns[symbol].corr(asset_returns[other])) else None
+                )
+                for other in symbols
+            }
             for symbol in symbols
         },
         **risk_metrics,
