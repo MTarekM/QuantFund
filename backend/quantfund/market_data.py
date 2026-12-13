@@ -89,6 +89,8 @@ def assess_market_data(frame: pd.DataFrame, manifest: DataManifest) -> dict:
     if not frame.empty:
         numeric_columns = sorted(REQUIRED)
         for column in numeric_columns:
+            if column not in frame.columns:
+                continue
             values = pd.to_numeric(frame[column], errors="coerce")
             if values.isna().any():
                 issues.append(f"{column} contains missing or non-numeric values")
