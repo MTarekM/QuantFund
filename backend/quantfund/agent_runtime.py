@@ -229,3 +229,22 @@ class AgentRuntime:
             "execution_authority": "none",
             "warning": "LLM-generated research only. Verify every factual claim against source data; this output cannot authorize an order.",
         }
+
+
+
+def build_agent_runtime(registry: AgentRegistry, settings) -> AgentRuntime:
+    """Build an optional OpenAI-compatible provider from environment-backed settings."""
+    api_key = settings.llm_api_key
+    model = settings.llm_model
+    if not api_key or not model:
+        return AgentRuntime(registry)
+    if settings.llm_provider != "openai_compatible":
+        raise ValueError(f"Unsupported configured LLM provider: {settings.llm_provider}")
+    provider = OpenAICompatibleProvider(
+        base_url=settings.llm_base_url,
+        api_key=api_key,
+        model=model,
+        timeout_seconds=settings.llm_timeout_seconds,
+        max_completion_tokens=settings.llm_max_completion_tokens,
+    )
+    return AgentRuntime(registry, provider)
