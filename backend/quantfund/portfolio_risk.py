@@ -97,6 +97,20 @@ def analyze_portfolio_risk(
         if float(equity.iloc[-1]) > 0 else None
     )
 
+    stress_scenarios = {}
+    for scenario, shock in (
+        ("parallel_down_5_pct", -0.05),
+        ("parallel_down_10_pct", -0.10),
+        ("parallel_down_20_pct", -0.20),
+        ("parallel_up_5_pct", 0.05),
+    ):
+        portfolio_shock = total_weight * shock
+        stress_scenarios[scenario] = {
+            "portfolio_return_pct": round(portfolio_shock * 100, 4),
+            "pnl": round(float(initial_equity) * portfolio_shock, 2),
+            "equity_after": round(float(initial_equity) * (1 + portfolio_shock), 2),
+        }
+
     risk_metrics = {}
     for confidence in (0.95, 0.99):
         quantile = float(portfolio_returns.quantile(1 - confidence))
@@ -123,6 +137,7 @@ def analyze_portfolio_risk(
         "periods_per_year": periods_per_year,
         "rebalance_assumption": "daily close rebalancing to target weights",
         "costs_included": False,
+        "stress_scenarios": stress_scenarios,
         "correlation_matrix": {
             symbol: {
                 other: (
