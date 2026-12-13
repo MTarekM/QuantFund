@@ -241,6 +241,7 @@ def test_registered_strategy_experiment_replays_against_exact_dataset(monkeypatc
     assert record["dataset_sha256"] == original["dataset_sha256"]
     assert record["dataset_id"] == dataset["id"]
     assert record["strategy_version"] == original["strategy_version"]
+    assert record["code_version_verified"] is False
     assert record["execution_authority"] == "none"
 
 
