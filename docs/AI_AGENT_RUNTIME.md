@@ -25,12 +25,12 @@ The API sends a role-specific system prompt and a JSON-encoded context payload. 
 - The runtime enforces a 100 KB context limit, timeout and completion-token budget.
 - Every returned envelope has `execution_authority: none`.
 - LLM output is research-only and requires independent source verification and human review.
-- Provider/model, prompt version, request/response hashes and elapsed time are returned for audit. API credentials are never returned.
+- Provider/model, prompt version, request/response hashes and elapsed time are returned and persisted in SQLite agent-run history. API credentials are never returned.
 
 ## Endpoints
 
 - `GET /api/ai/status`: whether a provider/model is configured.
-- `POST /api/agents/{agent_id}/analyze`: run one specialist on a supplied JSON context.
+- `POST /api/agents/{agent_id}/analyze`: run one specialist on a supplied JSON context.\n- `GET /api/agent-runs` and `GET /api/agent-runs/{run_id}`: retrieve completed and failed run audit records.
 
 Example request:
 
@@ -48,4 +48,4 @@ Example request:
 
 ## Current limitations
 
-This is a single-provider adapter with no tool calling, retrieval, agent-to-agent debate, automatic retries, streaming, token-cost accounting or persistent agent-run history yet. Those should be added only with explicit budgets, audit retention, source controls and independent risk review. A configured model does not make supplied market data verified and does not enable paper or live orders.
+This is a single-provider adapter with no tool calling, retrieval, agent-to-agent debate, automatic retries, streaming or token-cost accounting yet. Those should be added only with explicit budgets, audit retention, source controls and independent risk review. A configured model does not make supplied market data verified and does not enable paper or live orders.
