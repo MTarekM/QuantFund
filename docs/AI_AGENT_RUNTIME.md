@@ -30,7 +30,8 @@ The API sends a role-specific system prompt and a JSON-encoded context payload. 
 ## Endpoints
 
 - `GET /api/ai/status`: whether a provider/model is configured.
-- `POST /api/agents/{agent_id}/analyze`: run one specialist on a supplied JSON context.\n- `GET /api/agent-runs` and `GET /api/agent-runs/{run_id}`: retrieve completed and failed run audit records.
+- `POST /api/agents/{agent_id}/analyze`: run one specialist on a supplied JSON context.
+- `GET /api/agent-runs` and `GET /api/agent-runs/{run_id}`: retrieve completed and failed run audit records.
 
 Example request:
 
