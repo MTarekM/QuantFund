@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     allowed_timeframes: str = "15m,4h,1d"
     markets: str = "EGX,US"
     api_key: str | None = None
+    code_version: str = "unknown"
     llm_provider: str = "openai_compatible"
     llm_base_url: str = "https://api.openai.com/v1"
     llm_api_key: str | None = None
