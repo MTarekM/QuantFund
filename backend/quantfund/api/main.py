@@ -518,6 +518,22 @@ def list_experiments(limit: int = 100):
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
+@app.get("/api/strategy-sweeps/{research_batch_id}")
+def get_strategy_sweep(research_batch_id: str):
+    """Retrieve all experiment records from one completed strategy sweep."""
+    try:
+        experiments = store.list_experiments_by_batch(research_batch_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if not experiments:
+        raise HTTPException(status_code=404, detail="Strategy sweep not found")
+    return {
+        "research_batch_id": research_batch_id,
+        "experiment_count": len(experiments),
+        "experiments": experiments,
+    }
+
+
 @app.get("/api/experiments/{experiment_id}")
 def get_experiment(experiment_id: str):
     experiment = store.get_experiment(experiment_id)
