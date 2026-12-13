@@ -54,3 +54,56 @@ def test_evaluation_rejects_unknown_strategy():
             sample_bars(), registry=StrategyRegistry(), strategy_id="not_registered",
             strategy_parameters={}, train_size=120, test_size=40,
         )
+
+
+def test_strategy_evaluation_api_persists_experiment(monkeypatch):
+    from fastapi.testclient import TestClient
+    from quantfund import storage
+    from quantfund.api import main
+
+    monkeypatch.setattr(main, "store", storage.SQLiteStore("sqlite:///:memory:"))
+    bars_payload = []
+    frame = sample_bars(200)
+    for timestamp, row in frame.iterrows():
+        bars_payload.append({
+            "timestamp": timestamp.isoformat(),
+            "Open": float(row.Open),
+            "High": float(row.High),
+            "Low": float(row.Low),
+            "Close": float(row.Close),
+            "Volume": float(row.Volume),
+        })
+    client = TestClient(main.app)
+    response = client.post("/api/strategy-evaluations", json={
+        "market": "US",
+        "symbol": "TEST",
+        "timeframe": "1d",
+        "strategy_id": "ema_momentum",
+        "strategy_parameters": {},
+        "train_size": 120,
+        "test_size": 40,
+        "step_size": 40,
+        "backtest_parameters": {"fee_bps": 0, "slippage_bps": 0},
+        "bars": bars_payload,
+    })
+    assert response.status_code == 200, response.text
+    record = response.json()
+    assert record["evaluation_mode"] == "walk_forward"
+    assert record["strategy"] == "ema_momentum"
+    assert record["strategy_version"] == "1.0.0"
+    assert record["provenance_status"] == "unverified_user_supplied"
+    assert record["execution_authority"] == "none"
+    listed = client.get("/api/experiments")
+    assert listed.status_code == 200
+    assert listed.json()[0]["id"] == record["id"]
+
+
+def test_strategy_catalog_api_lists_registered_strategies():
+    from fastapi.testclient import TestClient
+    from quantfund.api.main import app
+
+    response = TestClient(app).get("/api/strategies")
+    assert response.status_code == 200
+    assert {item["strategy_id"] for item in response.json()} == {
+        "ema_momentum", "trend_pullback", "volatility_breakout"
+    }
