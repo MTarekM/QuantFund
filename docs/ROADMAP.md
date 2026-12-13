@@ -31,7 +31,7 @@
 - Benchmark, regime, robustness, parameter-sensitivity and multiple-testing reports.
 
 ## Phase 3 — Agent intelligence
-- Optional OpenAI-compatible structured-output LLM adapter with role prompts, bounded context/token/time budgets, Pydantic validation and no tool/execution authority (implemented; disabled until configured).
+- Optional OpenAI-compatible structured-output LLM adapter with role prompts, bounded context/token/time budgets, Pydantic validation, no tool/execution authority and persistent run audit records (implemented; disabled until configured).
 - Retrieval restricted to approved research/data sources.
 - Independent critique and red-team agents.
 - Agent run budgets, timeouts, retries, provenance and version tracking.
