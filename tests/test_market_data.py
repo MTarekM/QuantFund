@@ -49,3 +49,21 @@ def test_missing_ohlcv_column_returns_quality_failure_not_server_error():
     result = assess_market_data(loaded, manifest)
     assert result["structure_status"] == "invalid"
     assert any("Volume" in issue for issue in result["issues"])
+
+
+def test_naive_market_data_timestamps_are_rejected():
+    rows = supplied_frame().reset_index(names="timestamp").to_dict("records")
+    rows[0]["timestamp"] = "2025-01-01T00:00:00"
+    try:
+        SuppliedBarsAdapter().load(rows, Market.US, "AAPL", Timeframe.H4)
+    except ValueError as exc:
+        assert "explicit timezone offset" in str(exc)
+    else:
+        raise AssertionError("Naive timestamps must not be silently interpreted as UTC")
+
+
+def test_explicit_non_utc_offsets_are_normalized_to_utc():
+    from quantfund.market_data import parse_timestamps_utc
+
+    index = parse_timestamps_utc(["2025-01-01T10:00:00+02:00"])
+    assert index[0].isoformat() == "2025-01-01T08:00:00+00:00"
