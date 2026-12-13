@@ -704,6 +704,8 @@ def create_portfolio_risk_analysis(payload: dict):
     dataset_ids = payload.get("dataset_ids")
     if not isinstance(dataset_ids, list) or not 1 <= len(dataset_ids) <= 25:
         raise HTTPException(status_code=422, detail="dataset_ids must contain between 1 and 25 IDs")
+    if any(not isinstance(dataset_id, str) or not dataset_id.strip() for dataset_id in dataset_ids):
+        raise HTTPException(status_code=422, detail="Every dataset ID must be a non-empty string")
     if len(set(dataset_ids)) != len(dataset_ids):
         raise HTTPException(status_code=422, detail="dataset_ids must be unique")
 
