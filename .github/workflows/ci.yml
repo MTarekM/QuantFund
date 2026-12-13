@@ -24,4 +24,6 @@ jobs:
       - name: Build container
         run: docker build --tag quantfund:ci .
       - name: Validate Compose configuration
-        run: QUANTFUND_API_KEY=ci-test-secret docker compose config --quiet
+        run: |
+          cp .env.example .env
+          QUANTFUND_API_KEY=ci-test-secret docker compose config --quiet
