@@ -9,6 +9,7 @@ from ..risk import RiskManager
 from ..workflow import ResearchOrchestrator
 from ..config import settings
 from ..storage import SQLiteStore
+from ..experiment_registry import build_experiment_record
 
 app = FastAPI(title="QuantFund", version="0.1.0",
               description="Governed multi-agent quantitative research and paper trading. No live execution.")
@@ -197,3 +198,72 @@ def status():
         "persistence": "sqlite",
         "trusted_market_data_provider_configured": TRUSTED_MARKET_DATA_PROVIDER_CONFIGURED,
     }
+
+
+
+@app.post("/api/experiments")
+def create_experiment(payload: dict):
+    """Run and persist a reproducible backtest; caller-supplied data stays unverified."""
+    import pandas as pd
+    from ..backtesting import run_backtest
+
+    rows = payload.get("bars")
+    if not isinstance(rows, list) or not rows:
+        raise HTTPException(status_code=422, detail="bars must be a non-empty list")
+    try:
+        market = str(payload.get("market", "")).upper()
+        timeframe = str(payload.get("timeframe", ""))
+        symbol = str(payload.get("symbol", "")).strip()
+        strategy = str(payload.get("strategy", "")).strip()
+        strategy_version = str(payload.get("strategy_version", "")).strip()
+        if market not in {"EGX", "US"}:
+            raise ValueError("market must be EGX or US")
+        if timeframe not in {"15m", "4h", "1d"}:
+            raise ValueError("timeframe must be 15m, 4h or 1d")
+        if not symbol or not strategy or not strategy_version:
+            raise ValueError("symbol, strategy and strategy_version are required")
+        frame = pd.DataFrame(rows)
+        if "timestamp" not in frame:
+            raise ValueError("Each bar requires a timestamp")
+        frame.index = pd.to_datetime(frame.pop("timestamp"), utc=True, errors="raise")
+        parameters = payload.get("parameters", {})
+        if not isinstance(parameters, dict):
+            raise ValueError("parameters must be an object")
+        allowed = {"signal_column", "initial_equity", "risk_fraction",
+                   "max_notional_fraction", "stop_pct", "target_pct",
+                   "fee_bps", "slippage_bps"}
+        unknown = set(parameters) - allowed
+        if unknown:
+            raise ValueError(f"Unknown backtest parameters: {sorted(unknown)}")
+        result = run_backtest(frame, **parameters)
+        experiment = build_experiment_record(
+            frame=frame,
+            result=result,
+            market=market,
+            symbol=symbol,
+            timeframe=timeframe,
+            strategy=strategy,
+            strategy_version=strategy_version,
+            parameters=parameters,
+            dataset_id=payload.get("dataset_id"),
+            provider=payload.get("provider"),
+        )
+        return store.save_experiment(experiment)
+    except (ValueError, TypeError, KeyError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.get("/api/experiments")
+def list_experiments(limit: int = 100):
+    try:
+        return store.list_experiments(limit=limit)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.get("/api/experiments/{experiment_id}")
+def get_experiment(experiment_id: str):
+    experiment = store.get_experiment(experiment_id)
+    if experiment is None:
+        raise HTTPException(status_code=404, detail="Experiment not found")
+    return experiment
