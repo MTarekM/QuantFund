@@ -85,3 +85,37 @@ def test_orchestrator_restores_tasks_after_restart(tmp_path):
     assert [event["event"] for event in restored.audit] == [
         "task_created", "task_started", "agent_completed"
     ]
+
+
+def make_experiment(experiment_id):
+    return {
+        "id": experiment_id,
+        "created_at": "2026-12-13T00:00:00+00:00",
+        "market": "US",
+        "symbol": "AAPL",
+        "strategy": "ema_momentum",
+        "dataset_sha256": "a" * 64,
+        "metrics": {},
+    }
+
+
+def test_experiment_batch_persists_all_records():
+    store = SQLiteStore("sqlite:///:memory:")
+    records = [make_experiment("exp-1"), make_experiment("exp-2")]
+    saved = store.save_experiments(records)
+    assert saved == records
+    assert {item["id"] for item in store.list_experiments()} == {"exp-1", "exp-2"}
+
+
+def test_experiment_batch_validates_all_records_before_writing():
+    store = SQLiteStore("sqlite:///:memory:")
+    valid = make_experiment("exp-valid")
+    invalid = make_experiment("exp-invalid")
+    invalid["metrics"] = {"not_json_safe": float("nan")}
+    try:
+        store.save_experiments([valid, invalid])
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Non-finite experiment metrics must be rejected")
+    assert store.list_experiments() == []
