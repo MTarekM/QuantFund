@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException
@@ -59,16 +60,58 @@ def ai_status():
 
 @app.post("/api/agents/{agent_id}/analyze")
 def analyze_with_specialist(agent_id: str, payload: dict):
-    """Run a specialist through the optional LLM runtime; no tools or execution."""
+    """Run a specialist through the optional LLM runtime; persist its audit record."""
     context = payload.get("context", {})
     try:
-        return agent_runtime.run(agent_id, context)
+        result = agent_runtime.run(agent_id, context)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=f"Unknown agent: {agent_id}") from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except LLMProviderError as exc:
+        failed = {
+            "id": str(uuid4()),
+            "agent_id": agent_id,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "status": "failed",
+            "analysis_mode": "llm",
+            "error": str(exc),
+            "execution_authority": "none",
+        }
+        store.save_agent_run(failed)
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    run_record = {
+        "id": str(uuid4()),
+        "agent_id": agent_id,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "status": "completed",
+        "analysis_mode": result["analysis_mode"],
+        "request_sha256": result.get("request_sha256") or result.get("runtime", {}).get("request_sha256"),
+        "response_sha256": result.get("response_sha256") or result.get("runtime", {}).get("response_sha256"),
+        "result": result,
+        "execution_authority": "none",
+    }
+    store.save_agent_run(run_record)
+    result["run_id"] = run_record["id"]
+    result["created_at"] = run_record["created_at"]
+    return result
+
+
+@app.get("/api/agent-runs")
+def list_agent_runs(limit: int = 100):
+    try:
+        return store.list_agent_runs(limit=limit)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.get("/api/agent-runs/{run_id}")
+def get_agent_run(run_id: str):
+    run = store.get_agent_run(run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Agent run not found")
+    return run
 
 
 @app.get("/api/tasks")
