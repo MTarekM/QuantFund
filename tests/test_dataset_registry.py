@@ -129,8 +129,9 @@ def test_strategy_sweep_rejects_naive_inline_timestamps(monkeypatch):
 
 def csv_text(count=120, aware=False):
     lines = ["timestamp,open,high,low,close,volume"]
+    start = pd.Timestamp("2025-01-01T10:00:00+02:00" if aware else "2025-01-01T10:00:00")
     for i in range(count):
-        stamp = f"2025-01-01T10:{i % 60:02d}:00+02:00" if aware else f"2025-01-01 10:{i % 60:02d}:00"
+        stamp = (start + pd.Timedelta(minutes=15 * i)).isoformat()
         close = 100 + i * 0.1
         lines.append(f"{stamp},{close - 0.1},{close + 1},{close - 1},{close},1000")
     return "\n".join(lines)
