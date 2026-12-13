@@ -251,7 +251,7 @@ def test_experiment_replay_rejects_known_code_version_mismatch(monkeypatch):
     from quantfund.api import main
 
     monkeypatch.setattr(main, "store", storage.SQLiteStore("sqlite:///:memory:"))
-    monkeypatch.setenv("QUANTFUND_CODE_VERSION", "commit-a")
+    monkeypatch.setattr(main.settings, "code_version", "commit-a")
     client = TestClient(main.app)
     dataset = client.post("/api/datasets", json={
         "market": "US", "symbol": "TEST", "timeframe": "1d",
@@ -261,7 +261,7 @@ def test_experiment_replay_rejects_known_code_version_mismatch(monkeypatch):
         "dataset_id": dataset["id"], "strategy_id": "ema_momentum",
         "train_size": 100, "test_size": 40,
     }).json()
-    monkeypatch.setenv("QUANTFUND_CODE_VERSION", "commit-b")
+    monkeypatch.setattr(main.settings, "code_version", "commit-b")
     replay = client.post(f"/api/experiments/{original['id']}/replay")
     assert replay.status_code == 409
     assert "Code version differs" in replay.text
