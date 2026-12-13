@@ -29,6 +29,7 @@ QuantFund includes a historical, long-only portfolio risk analyzer for synchroni
 - Maximum drawdown
 - Historical 95% and 99% VaR/CVaR
 - Asset correlation matrix
+- Parallel down 5%, 10%, 20% and up 5% stress scenarios (cash remains unchanged)
 - Common observation count and date range
 - Target weights, cash weight and gross exposure
 
