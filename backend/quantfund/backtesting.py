@@ -76,28 +76,7 @@ def run_backtest(
     for i in range(1, len(frame)):
         row = frame.iloc[i]
         timestamp = frame.index[i]
-        if position is not None:
-            direction = position["direction"]
-            stop, target = position["stop"], position["target"]
-            if direction == 1:
-                if row.Open <= stop:
-                    close_position(float(row.Open), timestamp, "stop_gap")
-                elif row.Low <= stop and row.High >= target:
-                    close_position(stop, timestamp, "stop_and_target_same_bar_stop_first")
-                elif row.Low <= stop:
-                    close_position(stop, timestamp, "stop")
-                elif row.High >= target:
-                    close_position(target, timestamp, "target")
-            else:
-                if row.Open >= stop:
-                    close_position(float(row.Open), timestamp, "stop_gap")
-                elif row.High >= stop and row.Low <= target:
-                    close_position(stop, timestamp, "stop_and_target_same_bar_stop_first")
-                elif row.High >= stop:
-                    close_position(stop, timestamp, "stop")
-                elif row.Low <= target:
-                    close_position(target, timestamp, "target")
-
+        opened_this_bar = False
         if position is None:
             direction = int(signals.iloc[i - 1])
             if direction:
@@ -118,6 +97,29 @@ def run_backtest(
                         "target": entry + entry * target_pct if direction == 1
                                   else entry - entry * target_pct,
                     }
+                    opened_this_bar = True
+
+        if position is not None:
+            direction = position["direction"]
+            stop, target = position["stop"], position["target"]
+            if direction == 1:
+                if not opened_this_bar and row.Open <= stop:
+                    close_position(float(row.Open), timestamp, "stop_gap")
+                elif row.Low <= stop and row.High >= target:
+                    close_position(stop, timestamp, "stop_and_target_same_bar_stop_first")
+                elif row.Low <= stop:
+                    close_position(stop, timestamp, "stop")
+                elif row.High >= target:
+                    close_position(target, timestamp, "target")
+            else:
+                if not opened_this_bar and row.Open >= stop:
+                    close_position(float(row.Open), timestamp, "stop_gap")
+                elif row.High >= stop and row.Low <= target:
+                    close_position(stop, timestamp, "stop_and_target_same_bar_stop_first")
+                elif row.High >= stop:
+                    close_position(stop, timestamp, "stop")
+                elif row.Low <= target:
+                    close_position(target, timestamp, "target")
 
     if position is not None:
         last = frame.iloc[-1]
