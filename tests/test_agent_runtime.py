@@ -146,3 +146,22 @@ def test_openai_compatible_provider_handles_refusals_and_incomplete_output():
     with patch("quantfund.agent_runtime.urlopen", return_value=FakeResponse(incomplete)):
         with pytest.raises(LLMProviderError, match="incomplete"):
             provider.generate_json(system_prompt="x", user_payload={}, schema={})
+
+
+def test_agent_analysis_api_reports_fallback_and_has_no_execution_authority(monkeypatch):
+    from fastapi.testclient import TestClient
+    from quantfund.api import main
+
+    monkeypatch.setattr(main, "agent_runtime", AgentRuntime(main.registry))
+    client = TestClient(main.app)
+    status = client.get("/api/ai/status")
+    assert status.status_code == 200
+    assert status.json()["configured"] is False
+    response = client.post("/api/agents/cro/analyze", json={
+        "context": {"proposal": {"data_status": "unverified"}}
+    })
+    assert response.status_code == 200
+    assert response.json()["analysis_mode"] == "deterministic_fallback"
+    assert response.json()["execution_authority"] == "none"
+    unknown = client.post("/api/agents/not_an_agent/analyze", json={"context": {}})
+    assert unknown.status_code == 404
