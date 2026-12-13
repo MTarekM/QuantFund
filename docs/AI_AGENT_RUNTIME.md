@@ -49,7 +49,7 @@ Example request:
 
 ## Sequential multi-agent critique panel
 
-`POST /api/agent-panels` runs a sequential review across 3–6 registered specialists. The default panel includes Research Director, Quant Researcher, Technical Analyst, Backtesting, CRO and CIO. A custom participant list is allowed only when it includes the CRO and ends with CIO synthesis.
+`POST /api/agent-panels` runs a sequential review across 3–6 registered specialists. The default panel includes Research Director, Quant Researcher, Technical Analyst, Backtesting, CRO and CIO. A custom participant list is allowed only when its final two reviewers are CRO and CIO, in that order.
 
 Each later specialist receives the original context plus the prior structured reviews and is instructed to challenge unsupported claims and disagreements. The CRO review is surfaced separately; the CIO synthesizes last. The panel does not treat agreement as approval, and the output always has `execution_authority: none`.
 
