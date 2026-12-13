@@ -5,14 +5,21 @@ from .models import AgentTask, TaskStatus
 class ResearchOrchestrator:
     """A deterministic task runner. It records specialist outputs; it does not trade."""
 
-    def __init__(self):
+    def __init__(self, store=None):
         self.registry = AgentRegistry()
-        self.tasks: dict[str, AgentTask] = {}
+        self.store = store
+        self.tasks: dict[str, AgentTask] = {
+            task.id: task for task in store.list_tasks()
+        } if store else {}
 
     def create_task(self, task: AgentTask) -> AgentTask:
         self.registry.get(task.assigned_agent)
         task.audit.append({"event": "task_created", "status": task.status.value})
         self.tasks[task.id] = task
+        if self.store:
+            self.store.save_task(task)
+        if self.store:
+            self.store.save_task(task)
         return task
 
     def run_task(self, task_id: str) -> AgentTask:
