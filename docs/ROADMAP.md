@@ -40,6 +40,7 @@
 - Human approval before strategies can enter paper deployment.
 
 ## Phase 4 — Paper portfolio
+- Synchronized daily multi-asset historical risk analytics with VaR/CVaR, volatility, drawdown, Sharpe and correlation reporting (implemented; long-only, daily-rebalanced and cost-free assumptions).
 - Corporate-action-aware portfolio accounting.
 - Position, sector, country, liquidity and correlation constraints.
 - Simulated order types, partial fills, rejected orders and market impact.
