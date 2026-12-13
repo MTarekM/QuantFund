@@ -211,3 +211,34 @@ def test_single_strategy_evaluation_can_reuse_persisted_dataset(monkeypatch):
     })
     assert response.status_code == 200, response.text
     assert response.json()["dataset_id"] == dataset["id"]
+
+
+def test_registered_strategy_experiment_replays_against_exact_dataset(monkeypatch):
+    from fastapi.testclient import TestClient
+    from quantfund import storage
+    from quantfund.api import main
+
+    monkeypatch.setattr(main, "store", storage.SQLiteStore("sqlite:///:memory:"))
+    client = TestClient(main.app)
+    dataset = client.post("/api/datasets", json={
+        "market": "US", "symbol": "TEST", "timeframe": "1d",
+        "bars": rows_from_frame(sample_bars()),
+    }).json()
+    created = client.post("/api/strategy-evaluations", json={
+        "dataset_id": dataset["id"],
+        "strategy_id": "ema_momentum",
+        "train_size": 100,
+        "test_size": 40,
+        "holdout_size": 40,
+    })
+    assert created.status_code == 200, created.text
+    original = created.json()
+    replayed = client.post(f"/api/experiments/{original['id']}/replay")
+    assert replayed.status_code == 200, replayed.text
+    record = replayed.json()
+    assert record["id"] != original["id"]
+    assert record["parent_experiment_id"] == original["id"]
+    assert record["dataset_sha256"] == original["dataset_sha256"]
+    assert record["dataset_id"] == dataset["id"]
+    assert record["strategy_version"] == original["strategy_version"]
+    assert record["execution_authority"] == "none"
