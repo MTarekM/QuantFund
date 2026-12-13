@@ -5,7 +5,7 @@ This Compose setup runs one QuantFund API process with a persistent SQLite volum
 ## Start
 
 1. Copy `.env.example` to `.env`.
-2. Set a long random `QUANTFUND_API_KEY` in the host environment (Compose requires it).
+2. Set a long random `QUANTFUND_API_KEY` in `.env` or the host environment (Compose requires it).
 3. Set `QUANTFUND_CODE_VERSION` to `git rev-parse HEAD` for exact code-version recording; if omitted, the deployment records `unknown`.
 4. Optionally configure `QUANTFUND_LLM_API_KEY` and `QUANTFUND_LLM_MODEL` in `.env`. Without both, the LLM runtime remains in deterministic fallback mode.
 5. Build and start:
