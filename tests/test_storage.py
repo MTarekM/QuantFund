@@ -1,5 +1,6 @@
 from quantfund.models import AgentTask, Market, PaperOrder, TaskStatus, Timeframe
 from quantfund.storage import SQLiteStore
+from quantfund.workflow import ResearchOrchestrator
 
 
 def make_task():
@@ -67,3 +68,20 @@ def test_non_sqlite_database_url_is_rejected():
         assert "SQLite" in str(exc)
     else:
         raise AssertionError("Unsupported database URL must be rejected")
+
+def test_orchestrator_restores_tasks_after_restart(tmp_path):
+    url = f"sqlite:///{tmp_path / 'workflow.db'}"
+    first = SQLiteStore(url)
+    flow = ResearchOrchestrator(store=first)
+    task = flow.create_task(make_task())
+    completed = flow.run_task(task.id)
+    assert completed.status == TaskStatus.REVIEW
+
+    second = SQLiteStore(url)
+    restored_flow = ResearchOrchestrator(store=second)
+    restored = restored_flow.tasks[task.id]
+    assert restored.status == TaskStatus.REVIEW
+    assert restored.result["execution_authority"] == "none"
+    assert [event["event"] for event in restored.audit] == [
+        "task_created", "task_started", "agent_completed"
+    ]
