@@ -342,6 +342,7 @@ async def create_dataset_from_csv(
     timezone_name: str | None = None,
 ):
     """Import a CSV export; naive timestamps require an explicit IANA timezone."""
+    import io
     import pandas as pd
     from ..market_data import SuppliedBarsAdapter, assess_market_data
 
@@ -351,7 +352,7 @@ async def create_dataset_from_csv(
     if len(raw) > 25_000_000:
         raise HTTPException(status_code=413, detail="CSV upload exceeds 25 MB")
     try:
-        csv_frame = pd.read_csv(pd.io.common.BytesIO(raw))
+        csv_frame = pd.read_csv(io.BytesIO(raw))
         columns = {str(column).strip().lower(): column for column in csv_frame.columns}
         aliases = {
             "timestamp": ("timestamp", "datetime", "date", "time"),
@@ -367,6 +368,8 @@ async def create_dataset_from_csv(
             if match is None:
                 raise ValueError(f"CSV is missing required column: {target}")
             selected[target] = match
+        if len(csv_frame) > 100_000:
+            raise ValueError("A maximum of 100000 bars is accepted per dataset")
         parsed = [pd.Timestamp(value) for value in csv_frame[selected["timestamp"]]]
         naive = [stamp.tzinfo is None for stamp in parsed]
         if any(naive) and not all(naive):
@@ -396,7 +399,7 @@ async def create_dataset_from_csv(
         dataset = build_dataset_record(loaded, manifest)
         dataset["quality_assessment"] = quality
         return _dataset_summary(store.save_dataset(dataset))
-    except (ValueError, TypeError, KeyError, pd.errors.ParserError) as exc:
+    except (ValueError, TypeError, KeyError, UnicodeDecodeError, pd.errors.ParserError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
