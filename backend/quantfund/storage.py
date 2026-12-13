@@ -73,12 +73,24 @@ class SQLiteStore:
                     symbol TEXT NOT NULL,
                     strategy TEXT NOT NULL,
                     dataset_sha256 TEXT NOT NULL,
+                    research_batch_id TEXT,
                     payload TEXT NOT NULL
                 )
             """)
+            columns = {
+                row["name"] for row in connection.execute("PRAGMA table_info(experiment_runs)")
+            }
+            if "research_batch_id" not in columns:
+                connection.execute(
+                    "ALTER TABLE experiment_runs ADD COLUMN research_batch_id TEXT"
+                )
             connection.execute("""
                 CREATE INDEX IF NOT EXISTS idx_experiment_runs_created
                 ON experiment_runs(created_at DESC)
+            """)
+            connection.execute("""
+                CREATE INDEX IF NOT EXISTS idx_experiment_runs_batch_created
+                ON experiment_runs(research_batch_id, created_at DESC)
             """)
             connection.execute("""
                 CREATE INDEX IF NOT EXISTS idx_paper_orders_created
@@ -177,14 +189,15 @@ class SQLiteStore:
             rows.append((
                 experiment["id"], experiment["created_at"], experiment["market"],
                 experiment["symbol"], experiment["strategy"],
-                experiment["dataset_sha256"], payload,
+                experiment["dataset_sha256"], experiment.get("research_batch_id"), payload,
             ))
 
         connection = self._connect()
         try:
             connection.executemany(
                 """INSERT INTO experiment_runs(id, created_at, market, symbol,
-                   strategy, dataset_sha256, payload) VALUES (?, ?, ?, ?, ?, ?, ?)
+                   strategy, dataset_sha256, research_batch_id, payload)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                    ON CONFLICT(id) DO NOTHING""",
                 rows,
             )
@@ -206,6 +219,25 @@ class SQLiteStore:
                 "SELECT payload FROM experiment_runs WHERE id=?", (experiment_id,)
             ).fetchone()
             return json.loads(row["payload"]) if row else None
+        finally:
+            if self._memory_connection is None:
+                connection.close()
+
+    def list_experiments_by_batch(self, research_batch_id: str) -> list[dict]:
+        """Retrieve every experiment committed under one atomic research batch."""
+        import json
+
+        if not isinstance(research_batch_id, str) or not research_batch_id.strip():
+            raise ValueError("research_batch_id is required")
+        connection = self._connect()
+        try:
+            rows = connection.execute(
+                """SELECT payload FROM experiment_runs
+                   WHERE research_batch_id=?
+                   ORDER BY created_at ASC, id ASC""",
+                (research_batch_id,),
+            ).fetchall()
+            return [json.loads(row["payload"]) for row in rows]
         finally:
             if self._memory_connection is None:
                 connection.close()
