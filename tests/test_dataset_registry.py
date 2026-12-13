@@ -94,3 +94,34 @@ def test_dataset_api_rejects_metadata_mismatch_on_reuse(monkeypatch):
         "train_size": 100, "test_size": 40,
     })
     assert response.status_code == 422
+
+
+def test_dataset_api_rejects_naive_timestamps(monkeypatch):
+    from fastapi.testclient import TestClient
+    from quantfund import storage
+    from quantfund.api import main
+
+    monkeypatch.setattr(main, "store", storage.SQLiteStore("sqlite:///:memory:"))
+    bars = rows_from_frame(sample_bars())
+    bars[0]["timestamp"] = "2024-01-01T00:00:00"
+    response = TestClient(main.app).post("/api/datasets", json={
+        "market": "US", "symbol": "TEST", "timeframe": "1d", "bars": bars,
+    })
+    assert response.status_code == 422
+    assert "explicit timezone offset" in response.text
+
+
+def test_strategy_sweep_rejects_naive_inline_timestamps(monkeypatch):
+    from fastapi.testclient import TestClient
+    from quantfund import storage
+    from quantfund.api import main
+
+    monkeypatch.setattr(main, "store", storage.SQLiteStore("sqlite:///:memory:"))
+    bars = rows_from_frame(sample_bars(160))
+    bars[0]["timestamp"] = "2024-01-01T00:00:00"
+    response = TestClient(main.app).post("/api/strategy-sweep", json={
+        "market": "US", "symbol": "TEST", "timeframe": "1d",
+        "train_size": 100, "test_size": 40, "bars": bars,
+    })
+    assert response.status_code == 422
+    assert "explicit timezone offset" in response.text
