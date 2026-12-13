@@ -47,6 +47,16 @@ Example request:
 }
 ```
 
+## Sequential multi-agent critique panel
+
+`POST /api/agent-panels` runs a sequential review across 3–6 registered specialists. The default panel includes Research Director, Quant Researcher, Technical Analyst, Backtesting, CRO and CIO. A custom participant list is allowed only when it includes the CRO and ends with CIO synthesis.
+
+Each later specialist receives the original context plus the prior structured reviews and is instructed to challenge unsupported claims and disagreements. The CRO review is surfaced separately; the CIO synthesizes last. The panel does not treat agreement as approval, and the output always has `execution_authority: none`.
+
+Completed reviews and any failed stage are persisted together with a shared panel ID. Retrieve the audit trail with `GET /api/agent-panels/{panel_id}`. A failed panel returns HTTP 503 with its panel ID and completed-review count; completed and failed stage records remain inspectable.
+
+The panel requires a configured LLM provider. It does not run deterministic placeholders as if they were independent AI opinions.
+
 ## Current limitations
 
-This is a single-provider adapter with no tool calling, retrieval, agent-to-agent debate, automatic retries, streaming or token-cost accounting yet. Those should be added only with explicit budgets, audit retention, source controls and independent risk review. A configured model does not make supplied market data verified and does not enable paper or live orders.
+This is a single-provider adapter with no tool calling, retrieval, automated red-team tools, automatic retries, streaming or token-cost accounting yet. Those should be added only with explicit budgets, audit retention, source controls and independent risk review. A configured model does not make supplied market data verified and does not enable paper or live orders.
