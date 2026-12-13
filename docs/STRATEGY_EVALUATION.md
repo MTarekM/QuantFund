@@ -18,7 +18,9 @@
 - `backtest_parameters`: optional fee, slippage, sizing and bracket parameters
 - `bars`: timestamped OHLCV list
 
-Every bar timestamp must carry an explicit timezone offset (for example `Z` or `+02:00`); naive timestamps are rejected rather than silently assumed to be UTC. Accepted timestamps are normalized to UTC.\n\nThe service uses the existing causal callback contract: each decision receives only bars through that decision timestamp. Signals are evaluated at bar close and the backtester enters no earlier than the next bar open. Each fold has independent initial equity and returns are not compounded.
+Every bar timestamp must carry an explicit timezone offset (for example `Z` or `+02:00`); naive timestamps are rejected rather than silently assumed to be UTC. Accepted timestamps are normalized to UTC.
+
+The service uses the existing causal callback contract: each decision receives only bars through that decision timestamp. Signals are evaluated at bar close and the backtester enters no earlier than the next bar open. Each fold has independent initial equity and returns are not compounded.
 
 An optional `holdout_size` field reserves the final chronological bars as a single untouched holdout. When supplied, the service reports development walk-forward results separately from the final holdout result. The strategy ID, version and parameters must be fixed before inspecting holdout results; do not tune against the holdout. The development training window must contain at least 100 bars and leave at least one development test bar.
 
