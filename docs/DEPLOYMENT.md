@@ -24,6 +24,16 @@ Open `http://127.0.0.1:8000`. The dashboard prompts for the API key and exchange
 - Logs: `docker compose logs -f quantfund`.
 - Stop: `docker compose down`. The named volume is retained; do not use `-v` unless you intend to delete stored research data.
 
+## SQLite backup
+
+Create an online, transactionally consistent SQLite snapshot from inside the container:
+
+```bash
+docker compose exec quantfund python -m quantfund.backup --destination /data/backups/quantfund-$(date +%F-%H%M%S).db
+```
+
+The utility uses SQLite's backup API, runs `PRAGMA integrity_check`, and prints the backup size and SHA-256 checksum. Copy verified backups off the host and test restoration regularly. Stop the service before replacing the active database during a restore.
+
 ## Deployment limits
 
 This is a single-process starter deployment, not a production hedge-fund stack. SQLite concurrency, backups, restore drills, monitoring, TLS, rate limiting, full IAM, provider licensing, exchange calendars and trusted market-data ingestion remain unresolved. Paper-order submission stays disabled until trusted market-data provenance is implemented. There is no live broker integration.
