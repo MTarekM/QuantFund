@@ -20,6 +20,7 @@
 - Persist raw immutable data and versioned normalized datasets.
 
 ## Phase 2 — Research and validation
+- Persisted experiment registry with strategy/version metadata, parameters, ordered OHLCV SHA-256 dataset fingerprints, code-version field, metrics and trade ledger (implemented; caller-supplied data remains explicitly unverified).
 - Indicator and feature library for 15m, 4h and daily data.
 - Hypothesis registry with pre-registered acceptance criteria.
 - Event-driven backtester with realistic fees, taxes, spread, slippage and liquidity.
