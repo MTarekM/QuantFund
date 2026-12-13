@@ -3,6 +3,7 @@ import pytest
 
 from quantfund.experiment_registry import build_experiment_record, dataset_fingerprint
 from quantfund.storage import SQLiteStore
+from quantfund.config import settings
 
 
 def sample_frame():
@@ -92,6 +93,6 @@ def test_dataset_fingerprint_rejects_naive_timestamps():
 
 
 def test_empty_code_version_environment_is_recorded_as_unknown(monkeypatch):
-    monkeypatch.setenv("QUANTFUND_CODE_VERSION", "")
+    monkeypatch.setattr(settings, "code_version", "")
     record = sample_experiment()
     assert record["code_version"] == "unknown"
