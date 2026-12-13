@@ -177,11 +177,16 @@ class AgentRuntime:
         request_hash = hashlib.sha256(serialized.encode("utf-8")).hexdigest()
 
         if self.provider is None:
+            fallback_result = agent.run(context)
+            response_hash = hashlib.sha256(
+                json.dumps(fallback_result, sort_keys=True, allow_nan=False).encode("utf-8")
+            ).hexdigest()
             return {
                 "analysis_mode": "deterministic_fallback",
                 "provider_status": "not_configured",
-                "agent_result": agent.run(context),
+                "agent_result": fallback_result,
                 "request_sha256": request_hash,
+                "response_sha256": response_hash,
                 "prompt_version": self.prompt_version,
                 "execution_authority": "none",
                 "warning": "No LLM provider is configured; this is the deterministic specialist placeholder, not AI-generated analysis.",
