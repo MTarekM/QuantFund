@@ -23,7 +23,10 @@ def dataset_fingerprint(frame: pd.DataFrame) -> str:
     if missing:
         raise ValueError(f"Dataset is missing OHLCV columns: {sorted(missing)}")
     canonical = frame.loc[:, ["Open", "High", "Low", "Close", "Volume"]].copy()
-    canonical.index = pd.to_datetime(frame.index, utc=True)
+    index = pd.DatetimeIndex(frame.index)
+    if index.tz is None:
+        raise ValueError("Dataset timestamps must be timezone-aware; naive timestamps are ambiguous")
+    canonical.index = index.tz_convert("UTC")
     payload = canonical.reset_index(names="timestamp").to_json(
         orient="records", date_format="iso", double_precision=15
     )
