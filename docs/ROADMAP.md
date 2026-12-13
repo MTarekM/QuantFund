@@ -28,6 +28,7 @@
 - Reviewed, versioned strategy allowlist with causal callbacks for EMA momentum, trend pullback and volatility breakout (implemented; baseline hypotheses only).
 - Registered strategy walk-forward evaluation API with flat and long-only buy-and-hold fold references, experiment persistence and strategy/version metadata (implemented; user-supplied data remains unverified).\n- Optional final chronological untouched holdout evaluation, reported separately from development walk-forward folds (implemented; user must freeze strategy and parameters before inspection).
 - Batch evaluation of every registered strategy on identical splits, with linked experiment records and no automatic winner selection (implemented).
+- Exact-dataset, exact-strategy-version experiment replay with parent linkage and fingerprint verification (implemented).
 - Benchmark, regime, robustness, parameter-sensitivity and multiple-testing reports.
 
 ## Phase 3 — Agent intelligence
