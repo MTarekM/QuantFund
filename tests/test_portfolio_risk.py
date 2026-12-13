@@ -162,3 +162,22 @@ def test_portfolio_risk_api_rejects_duplicate_symbols(monkeypatch):
     response = client.post("/api/portfolio/risk", json={"dataset_ids": ids})
     assert response.status_code == 422
     assert "one dataset per symbol" in response.text
+
+
+def test_portfolio_risk_api_rejects_cross_market_without_fx(monkeypatch):
+    from fastapi.testclient import TestClient
+    from quantfund import storage
+    from quantfund.api import main
+
+    monkeypatch.setattr(main, "store", storage.SQLiteStore("sqlite:///:memory:"))
+    client = TestClient(main.app)
+    ids = []
+    for market, symbol in [("EGX", "AAA"), ("US", "BBB")]:
+        dataset = client.post("/api/datasets", json={
+            "market": market, "symbol": symbol, "timeframe": "1d",
+            "bars": rows_for_api(make_frame()),
+        }).json()
+        ids.append(dataset["id"])
+    response = client.post("/api/portfolio/risk", json={"dataset_ids": ids})
+    assert response.status_code == 422
+    assert "FX conversion" in response.text
