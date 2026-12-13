@@ -22,7 +22,7 @@ jobs:
       - name: Test
         run: pytest -q
       - name: Build container
-        run: docker build --tag quantfund:ci .
+        run: docker build --build-arg QUANTFUND_CODE_VERSION=$(git rev-parse HEAD) --tag quantfund:ci .
       - name: Validate Compose configuration
         run: |
           cp .env.example .env
