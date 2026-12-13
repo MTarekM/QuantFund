@@ -32,8 +32,9 @@
 
 ## Phase 3 — Agent intelligence
 - Optional OpenAI-compatible structured-output LLM adapter with role prompts, bounded context/token/time budgets, Pydantic validation, no tool/execution authority and persistent run audit records (implemented; disabled until configured).
+- Sequential multi-specialist critique panel with CRO review, final CIO synthesis and persistent partial-failure audit (implemented; requires configured LLM).
 - Retrieval restricted to approved research/data sources.
-- Independent critique and red-team agents.
+- Independent red-team agents and evidence-grounded retrieval remain future work.
 - Agent run budgets, timeouts, retries, provenance and version tracking.
 - Human approval before strategies can enter paper deployment.
 
