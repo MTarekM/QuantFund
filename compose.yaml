@@ -3,6 +3,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        QUANTFUND_CODE_VERSION: ${QUANTFUND_CODE_VERSION:-unknown}
     image: quantfund:local
     init: true
     restart: unless-stopped
