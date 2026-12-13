@@ -6,18 +6,38 @@ order or signs in to a broker. Orders are placed by hand.
 
 ## Agents
 
-| Agent | Source scanner | What it outputs |
-|---|---|---|
-| `TechnicalScannerAgent` | EGX Winning Scanner v6, with the v7 stop and sizing rules | EGX volume-spike entries at the close, with stop |
-| `StrategyScannerAgent` | Strategy scanner: BB-8 EGX consolidation breakout, US Connors RSI(2) | BB-8 buy-stops for the next session; RSI(2) entries at the close |
-| `FundamentalAgent` | 29-strategy fundamental ranker (6 groups) | Score, rank and Buy / Watch / DontBuy per EGX stock |
-| `PortfolioRiskAgent` | new | At most 3 positions, own cash only, equal slots, size capped at 10 % of 20-day traded value, stops when the 50 free orders a month are used |
-| `FundCoordinator` | new | Runs all four, tags each signal with its fundamental label, ranks v7 > BB-8 > RSI(2) |
+| Agent | What it does |
+|---|---|
+| `RegimeAgent` | EGX market switch: EGX70 EWI above EMA20 and EMA50, and EGX30 20-day return above 0. Missing index data means OFF |
+| `TechnicalScannerAgent` | EGX Winning Scanner v6 signal with the v7 stop: volume-spike entries at the close |
+| `StrategyScannerAgent` | BB-8 EGX consolidation breakout (buy-stop for the next session) and US Connors RSI(2) |
+| `MLFilterAgent` | Gradient-boosting win chance for each v7 signal, trained only on v7 trades that already closed |
+| `FundamentalAgent` | 29-strategy ranker (Value, GARP, Quality, Strength, Growth, Classic) or the sheet's own labels |
+| `ExitAgent` | For each held position: today's stop, the v7 trail (12 % below the high once +30 %), the 10-session exit, BB-8's session-5 and EMA10 exits, RSI(2)'s SMA5 exit |
+| `RiskAgent` | At most 3 positions, own cash only, half size below -8 % drawdown, no entries below -15 %, keeps 2 of the 50 free monthly orders spare |
+| `AllocationAgent` | Fills open slots from active strategies only, best first, each slot capped at 10 % of 20-day traded value and at the cash left |
+| `ReportAgent` | The day's plan in markdown: exits first, then entries, then the watch list |
+| `FundCoordinator` | Runs them in that order and tags every signal with its fundamental label |
 
 Each agent returns the platform's standard envelope with `execution_authority: "none"`.
 
+### Which strategies are active (`MIX` in `agents.py`)
+
+A strategy is **active** (it can produce suggested buys) only where the cost-stressed backtest
+showed it adds value. The others still run and appear on a **watch** list that is never sized.
+
+| Part | Status | Evidence |
+|---|---|---|
+| EGX v7 | active | 37 % CAGR at 25 bps/side vs 27 % for EGX30, max drawdown -22 % vs -28 %; still 31 % at 75 bps; all 9 neighbouring threshold settings profitable |
+| EGX BB-8 | watch | 13 % CAGR alone, and v7 + BB-8 made 24 % vs 37 % for v7 alone: it takes slots from better v7 trades |
+| US RSI(2) | watch | -4 % CAGR at 10 bps/side while SPY made 12 % |
+| ML filter | see the backtest's ML section | scores are shown on every v7 signal; they only remove signals if the gate is switched to active |
+| Fundamental book | watch | one dated snapshot (15 Oct 2026) is too little evidence for its own sleeve; labels are shown beside every signal |
+
 Not ported: US-QM (Qullamaggie) and US-LUK (Martin Luk) need 30-minute bars for their
 entry and stop, so daily bars would overstate them. BB-8's pyramid adds are not modelled.
+The exact rule filters from the earlier ML research (for example limits on a pullback-depth
+ratio or a VCP score) are not used because their definitions are not in this repo.
 
 ## Daily use
 
@@ -25,10 +45,13 @@ entry and stop, so daily bars would overstate them. BB-8's pyramid adds are not 
 python -m quantfund.fund.cli fetch --market indices --out data/indices
 python -m quantfund.fund.cli fetch --market egx --out data/egx
 python -m quantfund.fund.cli scan --egx data/egx --indices data/indices \
-    --fundamentals Strategies.xlsx --held COMI,ETEL --capital 150000 --orders-used 12
+    --fundamentals Strategies.xlsx --positions positions.csv --capital 150000 --cash 50000 \
+    --equity 152000 --equity-peak 160000 --orders-used 12 --report reports/plan.md
 ```
 
-`scan` prints today's candidates and a suggested set of entries (cash and shares per slot).
+`positions.csv` has the columns `symbol,strategy,entry_date,entry_price` (optional `shares`,
+`stop`). Keep it, the fundamentals file and the plan on your own computer, not in this public
+repo. `pip install -e ".[ml]"` adds the ML filter.
 
 ## Backtest, and what it can and cannot show
 
@@ -55,6 +78,7 @@ Built in:
 Limits:
 - The symbol lists are today's, so delisted losers are missing (survivorship bias).
 - Fundamentals have no point-in-time history, so the fundamental agent is not in the backtest.
+  `fundtest` checks one dated ranking forward instead (`--snapshot` file, `--asof` its date).
 - Fills at the close assume the close was tradable; thin EGX names can move against you.
 - A few months of unseen data cannot prove an edge. Treat the post-freeze numbers as the test
   and everything else as the design sample.

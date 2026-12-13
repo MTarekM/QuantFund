@@ -23,8 +23,7 @@ jobs:
           python-version: "3.11"
       - name: Install
         run: |
-          pip install -e .
-          pip install "websocket-client>=1.6"
+          pip install -e ".[ml]" "websocket-client>=1.6"
       - name: Fetch daily bars (anonymous, no login)
         run: |
           python -m quantfund.fund.cli fetch --market indices --out data/indices
@@ -36,6 +35,8 @@ jobs:
           python -m quantfund.fund.cli backtest --egx data/egx --us data/us \
             --indices data/indices --out reports/fund_backtest.md
           cat reports/fund_backtest.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Prices since the 15 Oct 2026 fundamental snapshot (for its forward test)
+        run: python -m quantfund.fund.cli prices data/egx data/indices --after 2026-10-15
       - uses: actions/upload-artifact@v4
         if: always()
         with:

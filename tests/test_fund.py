@@ -2,7 +2,14 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from quantfund.fund.agents import FundCoordinator, PortfolioRiskAgent
+import pytest
+from quantfund.fund.agents import (
+    MIX,
+    AllocationAgent,
+    ExitAgent,
+    FundCoordinator,
+    RiskAgent,
+)
 from quantfund.fund.backtest import BookConfig, simulate
 from quantfund.fund.data import load_universe
 from quantfund.fund.fundamental import STRATEGIES, rank_fundamentals
@@ -146,22 +153,50 @@ def test_fundamental_ranker_orders_cheap_quality_first():
 
 
 def test_agents_are_signal_only_and_respect_limits():
-    agent = PortfolioRiskAgent()
-    cands = [{"symbol": f"X{i}", "strategy": "EGX-V7", "entry_ref": 10.0, "score": 5 - i, "turnover20": 1e9}
-             for i in range(5)]
-    res = agent.run({"candidates": cands, "held": ["H1"], "capital": 90_000})
-    assert res["execution_authority"] == "none"
-    assert len(res["result"]["suggested_entries"]) == 2  # 3 max minus 1 held
-    assert res["result"]["suggested_entries"][0]["suggested_cash"] == 30_000
-    full = agent.run({"candidates": cands, "held": ["A", "B", "C"]})["result"]
-    assert full["suggested_entries"] == []
-    spent = agent.run({"candidates": cands, "orders_used_this_month": 49})["result"]
-    assert spent["suggested_entries"] == []
+    cands = [{"symbol": f"X{i}", "strategy": "EGX-V7", "status": "active", "entry_ref": 10.0,
+              "score": 5 - i, "turnover20": 1e9} for i in range(5)]
+
+    def plan(**ctx):
+        risk = RiskAgent().run(ctx)
+        assert risk["execution_authority"] == "none"
+        alloc = AllocationAgent().run({**ctx, "risk": risk["result"], "candidates": cands})
+        return risk["result"], alloc["result"]["suggested_entries"]
+
+    _, picks = plan(held=["H1"], capital=90_000)
+    assert len(picks) == 2 and picks[0]["suggested_cash"] == 30_000  # 3 max minus 1 held
+    assert plan(held=["A", "B", "C"])[1] == []
+    assert plan(orders_used_this_month=49)[1] == []
+    _, picks = plan(capital=90_000, equity=90, equity_peak=100)  # -10 %: half size
+    assert picks[0]["suggested_cash"] == 15_000
+    assert plan(capital=90_000, equity=80, equity_peak=100)[1] == []  # -20 %: paused
+    watch = [{**c, "status": "watch"} for c in cands]
+    r = RiskAgent().run({"capital": 90_000})["result"]
+    assert AllocationAgent().run({"risk": r, "candidates": watch})["result"]["suggested_entries"] == []
+    assert MIX["EGX-V7"] == "active"
     regime_idx = _bars(999, drift=0.002, vol=0.005, spikes=False)
-    out = FundCoordinator().run({"egx_daily": _universe(10), "egx30": regime_idx, "egx70ewi": regime_idx,
-                                     "held": [], "capital": 100_000})
+    out = FundCoordinator().run({"egx_daily": _universe(10), "egx30": regime_idx,
+                                 "egx70ewi": regime_idx, "capital": 100_000})
     assert out["execution_authority"] == "none"
-    assert len(out["result"]["portfolio"]["suggested_entries"]) <= 3
+    assert len(out["result"]["entries"]) <= 3 and "Signals only" in out["result"]["report"]
+
+
+def test_exit_agent_stops_trail_and_time_exit():
+    idx = pd.bdate_range("2025-01-01", periods=40)
+    close = pd.Series(np.r_[np.full(20, 10.0), np.linspace(10.2, 14.0, 20)], index=idx)
+    d = pd.DataFrame({"open": close, "high": close * 1.01, "low": close * 0.99, "close": close,
+                      "volume": 1e6})
+    pos = {"symbol": "AAA", "strategy": "EGX-V7", "entry_price": 10.0}
+    fresh = ExitAgent().run({"egx_daily": {"AAA": d},
+                             "positions": [{**pos, "entry_date": idx[-3]}]})
+    p = fresh["result"]["positions"][0]
+    assert fresh["execution_authority"] == "none" and p["action"] == "hold"
+    assert p["trail_active"] and p["stop"] == pytest.approx(14.0 * 1.01 * 0.88, rel=1e-3)
+    old = ExitAgent().run({"egx_daily": {"AAA": d},
+                           "positions": [{**pos, "entry_date": idx[19]}]})["result"]["positions"][0]
+    assert old["action"] == "sell"
+    stopped = ExitAgent().run({"egx_daily": {"AAA": d}, "positions": [
+        {**pos, "entry_price": 20.0, "entry_date": idx[-3]}]})["result"]["positions"][0]
+    assert stopped["action"] == "sell" and "stop" in stopped["why"]
 
 
 def test_fund_package_has_no_broker_or_login_code():
@@ -243,3 +278,24 @@ def test_snapshot_forward_test_buys_next_open():
     res = snapshot_forward_test({"UP": up, "DN": down}, ranking, "2026-10-15", cost_bps=0)
     assert round(res["Buy (top 15)"]["avg_return_pct"]) == 20   # 10 -> 12, bought on 16 Oct open
     assert round(res["DontBuy"]["avg_return_pct"]) == -20
+
+
+def test_ml_gate_trains_only_on_closed_past_trades():
+    pytest.importorskip("sklearn")
+    from quantfund.fund.ml_filter import FEATURES, walk_forward_gate
+
+    rng = np.random.default_rng(1)
+    dates = pd.bdate_range("2021-01-04", periods=700)
+    n = 600
+    lab = pd.DataFrame(rng.normal(size=(n, len(FEATURES))), columns=FEATURES)
+    lab["date"] = rng.choice(dates[:650], n)
+    lab["exit_date"] = lab["date"] + pd.Timedelta(days=14)
+    lab["trade_ret"] = 0.05 * lab["ret"] + rng.normal(0, 0.02, n)
+    lab.loc[lab["date"] > dates[640], "exit_date"] = pd.NaT  # still open: never a label
+    g = walk_forward_gate(lab, min_train=100)
+    first = g.loc[g["p_win"].notna(), "date"].min()
+    q_start = pd.Timestamp(first).to_period("Q").start_time
+    assert (lab["exit_date"] < q_start).sum() >= 100  # enough closed trades existed before it
+    assert g.loc[g["date"] < q_start, "p_win"].isna().all()
+    scored = g[g["p_win"].notna()]
+    assert scored.loc[scored["keep"], "trade_ret"].mean() > scored.loc[~scored["keep"], "trade_ret"].mean()

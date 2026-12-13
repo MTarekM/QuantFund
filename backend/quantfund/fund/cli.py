@@ -85,6 +85,41 @@ def _segments(res, bench):
     return rows
 
 
+def _ml_section(daily, v7):
+    """Walk-forward test of the ML entry filter on v7 signals (trained on closed trades only)."""
+    try:
+        from sklearn.metrics import roc_auc_score
+
+        from .ml_filter import labelled_signals, walk_forward_gate
+    except ImportError:
+        return "\n### ML entry filter\n\nSkipped: scikit-learn is not installed.\n"
+    g = walk_forward_gate(labelled_signals(daily, v7))
+    scored = g[g["p_win"].notna() & g["trade_ret"].notna()]
+    txt = [("\n### ML entry filter on v7 signals (walk-forward, quarterly retrain, "
+            "trained only on trades closed before each quarter)\n")]
+    if len(scored) < 30 or scored["trade_ret"].gt(0).nunique() < 2:
+        return "\n".join([*txt, "Too few scored signals to judge.\n"])
+    auc = roc_auc_score(scored["trade_ret"] > 0, scored["p_win"])
+    rows = {}
+    for name, part in (("kept (p_win >= 0.5)", scored[scored["keep"]]),
+                       ("dropped (p_win < 0.5)", scored[~scored["keep"]]), ("all scored", scored)):
+        r = part["trade_ret"]
+        rows[name] = {"signals": len(r), "avg_trade_pct": 100 * r.mean() if len(r) else None,
+                      "win_rate_pct": 100 * r.gt(0).mean() if len(r) else None}
+    txt.append(f"Out-of-sample AUC {auc:.3f} on {len(scored)} signals from "
+               f"{pd.Timestamp(scored['date'].min()).date()}. Single trades taken alone, 25 bps/side.\n")
+    txt.append(table(rows, ["signals", "avg_trade_pct", "win_rate_pct"]))
+    start = pd.Timestamp(scored["date"].min())
+    kept = g[g["keep"]][v7.columns]
+    book = {}
+    for name, sigs in (("v7 alone", v7), ("v7 + ML gate", kept)):
+        r = simulate(daily, sigs, BookConfig(cost_bps=25.0, start=start))
+        book[f"{name} from {start.date()}"] = metrics(r.equity, r.trades)
+    txt.append("\nSame period, 3-position book, 25 bps/side:\n")
+    txt.append(table(book, COLS[:7]))
+    return "\n".join(txt)
+
+
 def cmd_backtest(a):
     egx30, egx70, spy = _indices(a.indices)
     costs_egx, costs_us = [25.0, 50.0, 75.0], [10.0, 25.0, 50.0]
@@ -127,6 +162,7 @@ def cmd_backtest(a):
                 grid[f"RelVol {rv:g}x, close +{cm:g}%"] = metrics(res.equity, res.trades)
         out.append("\n### v7 robustness: neighbouring thresholds (25 bps/side)\n")
         out.append(table(grid, COLS[:7]))
+        out.append(_ml_section(daily, v7))
         summary["egx"] = rows
     if a.us:
         daily = load_csv_dir(a.us)
@@ -147,16 +183,33 @@ def cmd_backtest(a):
     print(text)
 
 
+def _positions(path):
+    """Held positions CSV: symbol, strategy, entry_date, entry_price[, shares, stop]."""
+    if not path:
+        return []
+    df = pd.read_csv(path)
+    df["symbol"] = df["symbol"].astype(str).str.upper().str.replace(".CA", "", regex=False)
+    return df.to_dict("records")
+
+
 def cmd_scan(a):
     egx30, egx70, _ = _indices(a.indices)
     ctx = {"egx_daily": load_csv_dir(a.egx) if a.egx else {},
-               "us_daily": load_csv_dir(a.us) if a.us else {}, "egx30": egx30, "egx70ewi": egx70,
-               "fundamentals": load_fundamentals(a.fundamentals) if a.fundamentals else None,
-               "held": [s for s in (a.held or "").split(",") if s], "capital": a.capital,
-               "orders_used_this_month": a.orders_used}
+           "us_daily": load_csv_dir(a.us) if a.us else {}, "egx30": egx30, "egx70ewi": egx70,
+           "fundamentals": load_fundamentals(a.fundamentals) if a.fundamentals else None,
+           "positions": _positions(a.positions),
+           "held": [s for s in (a.held or "").split(",") if s], "capital": a.capital,
+           "cash": a.cash, "equity": a.equity, "equity_peak": a.equity_peak,
+           "orders_used_this_month": a.orders_used}
     if a.asof:
         ctx["asof"] = pd.Timestamp(a.asof)
-    print(json.dumps(FundCoordinator().run(ctx), default=str, indent=1))
+    out = FundCoordinator().run(ctx)
+    if a.report:
+        Path(a.report).parent.mkdir(parents=True, exist_ok=True)
+        Path(a.report).write_text(out["result"]["report"])
+        print(out["result"]["report"])
+    else:
+        print(json.dumps(out, default=str, indent=1))
 
 
 def cmd_fundtest(a):
@@ -167,6 +220,16 @@ def cmd_fundtest(a):
             f"{ranked['source'].iloc[0]}. Bought at the next open, {a.cost_bps:g} bps per side.\n\n"
             + table(res, ["stocks", "avg_return_pct", "median_return_pct", "pct_up"]))
     print(text)
+
+
+def cmd_prices(a):
+    """Print each symbol's first open after --after and its last close (for offline forward tests)."""
+    for folder in a.dirs:
+        for sym, d in sorted(load_csv_dir(folder).items()):
+            after = d.loc[d.index > pd.Timestamp(a.after)]
+            if len(after):
+                print(f"PX,{sym},{after.index[0].date()},{after['open'].iloc[0]:.4f},"
+                      f"{after.index[-1].date()},{after['close'].iloc[-1]:.4f}")
 
 
 def main(argv=None):
@@ -190,6 +253,11 @@ def main(argv=None):
     s.add_argument("--capital", type=float, default=0.0)
     s.add_argument("--orders-used", type=int, default=0)
     s.add_argument("--asof")
+    s.add_argument("--positions", help="CSV of held positions for the exit agent")
+    s.add_argument("--cash", type=float)
+    s.add_argument("--equity", type=float, help="account value now, for the drawdown guard")
+    s.add_argument("--equity-peak", type=float, help="highest account value so far")
+    s.add_argument("--report", help="write the daily markdown plan here")
     t = sub.add_parser("fundtest", help="forward test of one dated fundamental ranking")
     t.add_argument("--egx", required=True)
     t.add_argument("--snapshot", required=True)
@@ -197,8 +265,12 @@ def main(argv=None):
     t.add_argument("--end")
     t.add_argument("--indices")
     t.add_argument("--cost-bps", type=float, default=25.0)
+    pr = sub.add_parser("prices", help="first open after a date and last close, per symbol")
+    pr.add_argument("dirs", nargs="+")
+    pr.add_argument("--after", required=True)
     a = ap.parse_args(argv)
-    {"fetch": cmd_fetch, "backtest": cmd_backtest, "scan": cmd_scan, "fundtest": cmd_fundtest}[a.cmd](a)
+    {"fetch": cmd_fetch, "backtest": cmd_backtest, "scan": cmd_scan, "fundtest": cmd_fundtest,
+     "prices": cmd_prices}[a.cmd](a)
 
 
 if __name__ == "__main__":

@@ -33,9 +33,9 @@ Agents produce structured proposals and evidence. They do not receive authority 
 
 ## Agentic fund (scanner agents)
 
-The `quantfund.fund` package runs the EGX technical scanner, the strategy scanner (BB-8, US RSI(2))
-and the 29-strategy fundamental ranker as signal-only agents feeding a 3-position, no-leverage
-portfolio and risk agent. See [docs/AGENTIC_FUND.md](docs/AGENTIC_FUND.md) for use and for what the
+The `quantfund.fund` package runs the EGX technical scanner, the strategy scanner (BB-8, US RSI(2)),
+an ML entry filter and the 29-strategy fundamental ranker as signal-only agents, with regime,
+exit, risk (3 positions, no leverage), allocation and daily report agents around them. See [docs/AGENTIC_FUND.md](docs/AGENTIC_FUND.md) for use and for what the
 backtest can and cannot show.
 
 ## Architecture
