@@ -36,10 +36,10 @@ Agents produce structured proposals and evidence. They do not receive authority 
 - **API:** FastAPI service under `backend/quantfund/api`.
 - **Agent layer:** isolated role implementations under `backend/quantfund/agents`.
 - **Orchestration:** deterministic workflow state machine; LLM providers can be added behind an explicit interface.
-- **Research:** feature generation, strategy hypotheses, backtest and validation interfaces.
+- **Research:** causal OHLCV features, multi-timeframe hypotheses and a conservative OHLCV backtester with next-bar entries, fees, slippage, bracket exits and stop-first intrabar handling.
 - **Risk:** independent pre-trade and portfolio constraints.
 - **Paper broker:** simulated orders and fills only.
-- **Storage:** SQLite in the starter build; PostgreSQL is the planned multi-user deployment target.
+- **Storage:** task and paper-order state is currently in memory; durable SQLite persistence is a next-stage requirement.
 - **Web UI:** static dashboard in `web/`.
 - **Tests:** pytest.
 
@@ -84,6 +84,6 @@ Market-data integrations are intentionally adapter-based. Until a licensed, vali
 
 ## Current release status
 
-This is the initial engineering foundation: API, role registry, governed task workflow, baseline risk checks, simulated paper broker, dashboard and tests. It is not yet connected to validated live market feeds or production LLMs. Do not interpret seeded/demo data or example strategy outputs as investment recommendations.
+This is an early engineering foundation: API, role registry, governed task workflow, baseline risk checks, simulated paper broker, causal indicators, a basic cost-aware backtester, dashboard and tests. Backtest assumptions are simplified and do not yet model exchange-specific taxes, corporate actions, liquidity/market impact or walk-forward experiment orchestration. It is not yet connected to validated live market feeds or production LLMs. Do not interpret seeded/demo data or example strategy outputs as investment recommendations.
 
 See [docs/ROADMAP.md](docs/ROADMAP.md) and [docs/GOVERNANCE.md](docs/GOVERNANCE.md).
