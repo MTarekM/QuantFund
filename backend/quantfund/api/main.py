@@ -15,7 +15,7 @@ from ..storage import SQLiteStore
 from ..experiment_registry import build_experiment_record
 from ..strategy_registry import StrategyRegistry
 from ..strategy_evaluation import evaluate_registered_strategy, evaluate_with_untouched_holdout
-from ..agent_runtime import LLMProviderError, build_agent_runtime
+from ..agent_runtime import AgentPanelError, LLMProviderError, build_agent_runtime
 
 app = FastAPI(title="QuantFund", version="0.1.0",
               description="Governed multi-agent quantitative research and paper trading. No live execution.")
@@ -112,6 +112,93 @@ def get_agent_run(run_id: str):
     if run is None:
         raise HTTPException(status_code=404, detail="Agent run not found")
     return run
+
+
+@app.post("/api/agent-panels")
+def run_agent_panel(payload: dict):
+    """Run sequential specialist critique; CRO must review and CIO synthesizes last."""
+    question = payload.get("question")
+    context = payload.get("context", {})
+    participants = payload.get("participants")
+    panel_id = str(uuid4())
+    try:
+        panel = agent_runtime.run_panel(
+            question, context, participants=participants, panel_id=panel_id
+        )
+    except AgentPanelError as exc:
+        records = []
+        for item in exc.partial_results:
+            result = item["result"]
+            runtime = result.get("runtime", {})
+            records.append({
+                "id": str(uuid4()),
+                "agent_id": item["agent_id"],
+                "created_at": datetime.now(timezone.utc).isoformat(),
+                "status": "completed",
+                "analysis_mode": result["analysis_mode"],
+                "request_sha256": result.get("request_sha256") or runtime.get("request_sha256"),
+                "response_sha256": result.get("response_sha256") or runtime.get("response_sha256"),
+                "panel_id": exc.panel_id,
+                "result": result,
+                "execution_authority": "none",
+            })
+        records.append({
+            "id": str(uuid4()),
+            "agent_id": exc.failed_agent_id,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "status": "failed",
+            "analysis_mode": "llm",
+            "panel_id": exc.panel_id,
+            "error": str(exc),
+            "execution_authority": "none",
+        })
+        store.save_agent_runs(records)
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "message": str(exc),
+                "panel_id": exc.panel_id,
+                "completed_reviews": len(exc.partial_results),
+                "failed_agent_id": exc.failed_agent_id,
+            },
+        ) from exc
+    except KeyError as exc:
+        raise HTTPException(status_code=422, detail=f"Unknown panel participant: {exc.args[0]}") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except LLMProviderError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    records = []
+    for item in panel["reviews"]:
+        result = item["result"]
+        runtime = result.get("runtime", {})
+        records.append({
+            "id": str(uuid4()),
+            "agent_id": item["agent_id"],
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "status": "completed",
+            "analysis_mode": result["analysis_mode"],
+            "request_sha256": result.get("request_sha256") or runtime.get("request_sha256"),
+            "response_sha256": result.get("response_sha256") or runtime.get("response_sha256"),
+            "panel_id": panel_id,
+            "result": result,
+            "execution_authority": "none",
+        })
+    store.save_agent_runs(records)
+    panel["audit_run_ids"] = [record["id"] for record in records]
+    return panel
+
+
+@app.get("/api/agent-panels/{panel_id}")
+def get_agent_panel(panel_id: str):
+    try:
+        runs = store.list_agent_runs_by_panel(panel_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if not runs:
+        raise HTTPException(status_code=404, detail="Agent panel not found")
+    return {"panel_id": panel_id, "run_count": len(runs), "runs": runs}
 
 
 @app.get("/api/tasks")
