@@ -40,7 +40,7 @@ Agents produce structured proposals and evidence. They do not receive authority 
 - **Risk:** independent pre-trade and portfolio constraints.
 - **Paper broker:** simulated orders and fills only.
 - **Storage:** SQLite persists research tasks, task audit history and simulated paper orders across API restarts. PostgreSQL and multi-process concurrency are future deployment work.
-- **Web UI:** static dashboard in `web/`.
+- **Web UI:** static dashboard in `web/` with task commissioning, sequential specialist panel and registered-strategy sweep controls.
 - **Tests:** pytest.
 
 ## Quick start
