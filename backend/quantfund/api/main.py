@@ -92,6 +92,20 @@ def dashboard():
     return FileResponse("web/index.html")
 
 
+@app.get("/ready")
+def readiness():
+    """Readiness probe verifies that all persistent research stores are queryable."""
+    try:
+        store.list_tasks()
+        store.list_orders()
+        store.list_datasets(limit=1)
+        store.list_experiments(limit=1)
+        store.list_agent_runs(limit=1)
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Persistence subsystem is unavailable") from exc
+    return {"status": "ready", "persistence": "sqlite", "live_execution": False}
+
+
 @app.get("/api/auth/status")
 def auth_status(request: Request):
     required = bool(settings.api_key)
