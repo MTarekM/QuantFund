@@ -91,6 +91,17 @@ class SQLiteStore:
                 ON agent_runs(panel_id, created_at ASC)
             """)
             connection.execute("""
+                CREATE TABLE IF NOT EXISTS portfolio_analyses (
+                    id TEXT PRIMARY KEY,
+                    created_at TEXT NOT NULL,
+                    payload TEXT NOT NULL
+                )
+            """)
+            connection.execute("""
+                CREATE INDEX IF NOT EXISTS idx_portfolio_analyses_created
+                ON portfolio_analyses(created_at DESC)
+            """)
+            connection.execute("""
                 CREATE TABLE IF NOT EXISTS market_datasets (
                     id TEXT PRIMARY KEY,
                     created_at TEXT NOT NULL,
@@ -145,7 +156,7 @@ class SQLiteStore:
         """Verify all required persistence tables are queryable without scanning records."""
         tables = (
             "research_tasks", "paper_orders", "agent_runs",
-            "experiment_runs", "market_datasets",
+            "experiment_runs", "market_datasets", "portfolio_analyses",
         )
         connection = self._connect()
         try:
@@ -219,6 +230,56 @@ class SQLiteStore:
                 "SELECT payload FROM paper_orders ORDER BY created_at DESC, id"
             ).fetchall()
             return [PaperOrder.model_validate_json(row["payload"]) for row in rows]
+        finally:
+            if self._memory_connection is None:
+                connection.close()
+
+    def save_portfolio_analysis(self, analysis: dict) -> dict:
+        """Persist one multi-asset historical risk analysis."""
+        import json
+
+        required = {"id", "created_at", "dataset_ids", "result"}
+        if not isinstance(analysis, dict) or not required.issubset(analysis):
+            raise ValueError("Portfolio analysis is missing required audit fields")
+        payload = json.dumps(analysis, sort_keys=True, separators=(",", ":"), allow_nan=False)
+        connection = self._connect()
+        try:
+            connection.execute(
+                "INSERT INTO portfolio_analyses(id, created_at, payload) VALUES (?, ?, ?) "
+                "ON CONFLICT(id) DO NOTHING",
+                (analysis["id"], analysis["created_at"], payload),
+            )
+            connection.commit()
+        finally:
+            if self._memory_connection is None:
+                connection.close()
+        return analysis
+
+    def get_portfolio_analysis(self, analysis_id: str) -> dict | None:
+        import json
+
+        connection = self._connect()
+        try:
+            row = connection.execute(
+                "SELECT payload FROM portfolio_analyses WHERE id=?", (analysis_id,)
+            ).fetchone()
+            return json.loads(row["payload"]) if row else None
+        finally:
+            if self._memory_connection is None:
+                connection.close()
+
+    def list_portfolio_analyses(self, limit: int = 100) -> list[dict]:
+        import json
+
+        if not 1 <= limit <= 500:
+            raise ValueError("limit must be between 1 and 500")
+        connection = self._connect()
+        try:
+            rows = connection.execute(
+                "SELECT payload FROM portfolio_analyses ORDER BY created_at DESC, id DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+            return [json.loads(row["payload"]) for row in rows]
         finally:
             if self._memory_connection is None:
                 connection.close()
