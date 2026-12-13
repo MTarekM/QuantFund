@@ -45,6 +45,7 @@
 - Daily reconciliation, P&L attribution and risk monitoring.
 
 ## Phase 5 — Production hardening
+- Optional shared API-key authentication with signed eight-hour browser sessions (implemented baseline; full IAM and rate limiting remain future work).
 - PostgreSQL, Redis queue and worker isolation.
 - Authentication, roles, secrets management and audit retention.
 - Observability, alerting, backup/restore and disaster recovery.
