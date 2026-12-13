@@ -83,7 +83,7 @@ def analyze_portfolio_risk(
         raise ValueError("Portfolio return series contains non-finite values")
 
     equity = float(initial_equity) * (1 + portfolio_returns).cumprod()
-    running_peak = equity.cummax()
+    running_peak = equity.cummax().clip(lower=float(initial_equity))
     drawdown = equity.div(running_peak) - 1
     mean_return = float(portfolio_returns.mean())
     daily_volatility = float(portfolio_returns.std(ddof=1))
