@@ -426,6 +426,8 @@ def run_strategy_sweep(payload: dict):
             "provenance_status": "unverified_user_supplied",
             "execution_authority": "none",
         }
+    except (ValueError, TypeError, KeyError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @app.get("/api/status")
