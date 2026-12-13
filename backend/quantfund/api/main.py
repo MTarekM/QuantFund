@@ -14,6 +14,7 @@ from ..config import settings
 from ..storage import SQLiteStore
 from ..experiment_registry import build_experiment_record
 from ..dataset_registry import build_dataset_record
+from ..market_data import parse_timestamps_utc
 from ..strategy_registry import StrategyRegistry
 from ..strategy_evaluation import evaluate_registered_strategy, evaluate_with_untouched_holdout
 from ..agent_runtime import AgentPanelError, LLMProviderError, build_agent_runtime
@@ -297,7 +298,7 @@ def research_swing(frames: dict[str, list[dict]]):
             frame = pd.DataFrame(rows)
             if "timestamp" not in frame:
                 raise ValueError(f"{timeframe} bars require timestamp fields")
-            frame.index = pd.to_datetime(frame.pop("timestamp"), utc=True)
+            frame.index = parse_timestamps_utc(frame.pop("timestamp"))
             prepared[timeframe] = frame
         return analyze_swing_setup(prepared)
     except (ValueError, TypeError) as exc:
@@ -437,7 +438,7 @@ def create_strategy_evaluation(payload: dict):
         frame = pd.DataFrame(rows)
         if "timestamp" not in frame:
             raise ValueError("Each bar requires a timestamp")
-        frame.index = pd.to_datetime(frame.pop("timestamp"), utc=True, errors="raise")
+        frame.index = parse_timestamps_utc(frame.pop("timestamp"))
         train_size = payload.get("train_size")
         test_size = payload.get("test_size")
         step_size = payload.get("step_size")
