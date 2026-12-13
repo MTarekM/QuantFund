@@ -332,6 +332,10 @@ def run_strategy_sweep(payload: dict):
             raise ValueError("strategy_parameters and backtest_parameters must be objects")
 
         definitions = strategy_registry.list()
+        registered_ids = {definition["strategy_id"] for definition in definitions}
+        unknown_ids = set(parameters_by_strategy) - registered_ids
+        if unknown_ids:
+            raise ValueError(f"Unknown strategy parameter groups: {sorted(unknown_ids)}")
         resolved_by_strategy = {}
         for definition in definitions:
             strategy_id = definition["strategy_id"]
