@@ -15,6 +15,19 @@ from .indicators import REQUIRED, validate_ohlcv
 from .models import Market, Timeframe
 
 
+def parse_timestamps_utc(values) -> pd.DatetimeIndex:
+    """Parse timestamps only when each value carries an explicit timezone offset."""
+    parsed = []
+    for value in values:
+        timestamp = pd.Timestamp(value)
+        if pd.isna(timestamp) or timestamp.tzinfo is None:
+            raise ValueError(
+                "Every bar timestamp must include an explicit timezone offset (for example Z or +02:00)"
+            )
+        parsed.append(timestamp.tz_convert("UTC"))
+    return pd.DatetimeIndex(parsed, name="timestamp")
+
+
 @dataclass(frozen=True)
 class DataManifest:
     market: Market
@@ -59,7 +72,7 @@ class SuppliedBarsAdapter:
         frame = pd.DataFrame(rows)
         if "timestamp" not in frame.columns:
             raise ValueError("Bars must include timestamp")
-        frame.index = pd.to_datetime(frame.pop("timestamp"), utc=True, errors="raise")
+        frame.index = parse_timestamps_utc(frame.pop("timestamp"))
         frame.index.name = "timestamp"
         manifest = DataManifest(
             market=market,
