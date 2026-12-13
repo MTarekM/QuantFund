@@ -219,3 +219,18 @@ def test_dataset_persists_across_store_recreation(tmp_path):
     second = SQLiteStore(url)
     assert second.get_dataset("dataset-1") == dataset
     assert second.list_datasets()[0]["id"] == "dataset-1"
+
+
+def test_portfolio_analysis_persists_across_store_recreation(tmp_path):
+    url = f"sqlite:///{tmp_path / 'portfolio.db'}"
+    first = SQLiteStore(url)
+    analysis = {
+        "id": "portfolio-1",
+        "created_at": "2026-12-13T00:00:00+00:00",
+        "dataset_ids": ["dataset-a", "dataset-b"],
+        "result": {"maximum_drawdown_pct": -8.5},
+    }
+    first.save_portfolio_analysis(analysis)
+    second = SQLiteStore(url)
+    assert second.get_portfolio_analysis("portfolio-1") == analysis
+    assert second.list_portfolio_analyses()[0] == analysis
