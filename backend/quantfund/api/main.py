@@ -11,7 +11,7 @@ from ..config import settings
 from ..storage import SQLiteStore
 from ..experiment_registry import build_experiment_record
 from ..strategy_registry import StrategyRegistry
-from ..strategy_evaluation import evaluate_registered_strategy
+from ..strategy_evaluation import evaluate_registered_strategy, evaluate_with_untouched_holdout
 
 app = FastAPI(title="QuantFund", version="0.1.0",
               description="Governed multi-agent quantitative research and paper trading. No live execution.")
@@ -228,16 +228,32 @@ def create_strategy_evaluation(payload: dict):
         backtest_parameters = payload.get("backtest_parameters", {})
         if not isinstance(strategy_parameters, dict) or not isinstance(backtest_parameters, dict):
             raise ValueError("strategy_parameters and backtest_parameters must be objects")
-        result = evaluate_registered_strategy(
-            frame,
-            registry=strategy_registry,
-            strategy_id=strategy_id,
-            strategy_parameters=strategy_parameters,
-            train_size=train_size,
-            test_size=test_size,
-            step_size=step_size,
-            backtest_parameters=backtest_parameters,
-        )
+        holdout_size = payload.get("holdout_size")
+        if holdout_size is not None:
+            if isinstance(holdout_size, bool) or not isinstance(holdout_size, int):
+                raise ValueError("holdout_size must be a positive integer")
+            result = evaluate_with_untouched_holdout(
+                frame,
+                registry=strategy_registry,
+                strategy_id=strategy_id,
+                strategy_parameters=strategy_parameters,
+                development_train_size=train_size,
+                development_test_size=test_size,
+                development_step_size=step_size,
+                holdout_size=holdout_size,
+                backtest_parameters=backtest_parameters,
+            )
+        else:
+            result = evaluate_registered_strategy(
+                frame,
+                registry=strategy_registry,
+                strategy_id=strategy_id,
+                strategy_parameters=strategy_parameters,
+                train_size=train_size,
+                test_size=test_size,
+                step_size=step_size,
+                backtest_parameters=backtest_parameters,
+            )
         definition = strategy_registry.get(strategy_id)
         experiment = build_experiment_record(
             frame=frame,
@@ -257,7 +273,7 @@ def create_strategy_evaluation(payload: dict):
             dataset_id=payload.get("dataset_id"),
             provider=payload.get("provider"),
         )
-        experiment["evaluation_mode"] = "walk_forward"
+        experiment["evaluation_mode"] = (\n            "walk_forward_plus_untouched_holdout" if holdout_size is not None else "walk_forward"\n        )
         experiment["provenance_status"] = "unverified_user_supplied"
         return store.save_experiment(experiment)
     except (ValueError, TypeError, KeyError) as exc:
