@@ -12,6 +12,7 @@ services:
       - .env
     environment:
       QUANTFUND_DATABASE_URL: sqlite:////data/quantfund.db
+      QUANTFUND_CODE_VERSION: ${QUANTFUND_CODE_VERSION:-unknown}
       QUANTFUND_API_KEY: ${QUANTFUND_API_KEY:?Set QUANTFUND_API_KEY in the host environment}
     ports:
       - "127.0.0.1:8000:8000"
