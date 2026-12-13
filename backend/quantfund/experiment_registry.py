@@ -66,7 +66,7 @@ def build_experiment_record(
         "dataset_sha256": fingerprint,
         "provider_label": provider,
         "provenance_status": "unverified_user_supplied",
-        "code_version": os.getenv("QUANTFUND_CODE_VERSION", "unknown"),
+        "code_version": os.getenv("QUANTFUND_CODE_VERSION") or "unknown",
         "metrics": {key: value for key, value in result.items() if key != "trades"},
         "trade_count": result.get("trade_count", 0),
         "trades": result.get("trades", []),
