@@ -1,0 +1,96 @@
+import pandas as pd
+import pytest
+
+from quantfund.dataset_registry import build_dataset_record
+from quantfund.market_data import SuppliedBarsAdapter, assess_market_data
+from quantfund.models import Market, Timeframe
+
+
+def sample_bars(count=240):
+    index = pd.date_range("2024-01-01", periods=count, freq="D", tz="UTC")
+    close = pd.Series([100 + i * 0.3 for i in range(count)], index=index, dtype=float)
+    return pd.DataFrame({
+        "Open": close - 0.1,
+        "High": close + 1,
+        "Low": close - 1,
+        "Close": close,
+        "Volume": 1000.0,
+    }, index=index)
+
+
+def rows_from_frame(frame):
+    return [{
+        "timestamp": timestamp.isoformat(),
+        "Open": float(row.Open),
+        "High": float(row.High),
+        "Low": float(row.Low),
+        "Close": float(row.Close),
+        "Volume": float(row.Volume),
+    } for timestamp, row in frame.iterrows()]
+
+
+def test_dataset_record_preserves_fingerprint_and_unverified_manifest():
+    frame = sample_bars()
+    adapter = SuppliedBarsAdapter()
+    loaded, manifest = adapter.load(rows_from_frame(frame), Market.US, "TEST", Timeframe.D1)
+    quality = assess_market_data(loaded, manifest)
+    record = build_dataset_record(loaded, manifest)
+    assert quality["structure_status"] == "valid"
+    assert record["row_count"] == 240
+    assert record["symbol"] == "TEST"
+    assert record["market"] == "US"
+    assert record["timeframe"] == "1d"
+    assert record["provenance_status"] == "unverified_user_supplied"
+    assert record["execution_authority"] == "none"
+    assert len(record["dataset_sha256"]) == 64
+    assert record["bars"][0]["timestamp"] == frame.index[0].isoformat()
+
+
+def test_dataset_api_persists_and_reuses_dataset_for_sweep(monkeypatch):
+    from fastapi.testclient import TestClient
+    from quantfund import storage
+    from quantfund.api import main
+
+    monkeypatch.setattr(main, "store", storage.SQLiteStore("sqlite:///:memory:"))
+    client = TestClient(main.app)
+    saved = client.post("/api/datasets", json={
+        "market": "US",
+        "symbol": "TEST",
+        "timeframe": "1d",
+        "bars": rows_from_frame(sample_bars()),
+    })
+    assert saved.status_code == 200, saved.text
+    dataset = saved.json()
+    assert dataset["row_count"] == 240
+    assert dataset["provenance_status"] == "unverified_user_supplied"
+    assert "bars" not in dataset
+    assert len(client.get(f"/api/datasets/{dataset['id']}/bars").json()["bars"]) == 240
+    sweep = client.post("/api/strategy-sweep", json={
+        "dataset_id": dataset["id"],
+        "train_size": 100,
+        "test_size": 40,
+        "step_size": 40,
+        "holdout_size": 40,
+    })
+    assert sweep.status_code == 200, sweep.text
+    records = client.get("/api/experiments").json()
+    assert len(records) == 3
+    assert {record["dataset_id"] for record in records} == {dataset["id"]}
+
+
+def test_dataset_api_rejects_metadata_mismatch_on_reuse(monkeypatch):
+    from fastapi.testclient import TestClient
+    from quantfund import storage
+    from quantfund.api import main
+
+    monkeypatch.setattr(main, "store", storage.SQLiteStore("sqlite:///:memory:"))
+    client = TestClient(main.app)
+    saved = client.post("/api/datasets", json={
+        "market": "US", "symbol": "TEST", "timeframe": "1d",
+        "bars": rows_from_frame(sample_bars()),
+    }).json()
+    response = client.post("/api/strategy-sweep", json={
+        "dataset_id": saved["id"], "market": "EGX",
+        "train_size": 100, "test_size": 40,
+    })
+    assert response.status_code == 422
