@@ -1,3 +1,5 @@
+from uuid import uuid4
+
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -283,6 +285,143 @@ def create_strategy_evaluation(payload: dict):
         return store.save_experiment(experiment)
     except (ValueError, TypeError, KeyError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+
+
+@app.post("/api/strategy-sweep")
+def run_strategy_sweep(payload: dict):
+    """Evaluate every registered strategy on identical chronological splits."""
+    import pandas as pd
+
+    rows = payload.get("bars")
+    if not isinstance(rows, list) or not rows:
+        raise HTTPException(status_code=422, detail="bars must be a non-empty list")
+    if len(rows) > 100_000:
+        raise HTTPException(status_code=413, detail="A maximum of 100000 bars is accepted per evaluation")
+    try:
+        market = str(payload.get("market", "")).upper()
+        timeframe = str(payload.get("timeframe", ""))
+        symbol = str(payload.get("symbol", "")).strip()
+        if market not in {"EGX", "US"}:
+            raise ValueError("market must be EGX or US")
+        if timeframe not in {"15m", "4h", "1d"}:
+            raise ValueError("timeframe must be 15m, 4h or 1d")
+        if not symbol:
+            raise ValueError("symbol is required")
+        frame = pd.DataFrame(rows)
+        if "timestamp" not in frame:
+            raise ValueError("Each bar requires a timestamp")
+        frame.index = pd.to_datetime(frame.pop("timestamp"), utc=True, errors="raise")
+        train_size = payload.get("train_size")
+        test_size = payload.get("test_size")
+        step_size = payload.get("step_size")
+        for name, value in (("train_size", train_size), ("test_size", test_size)):
+            if isinstance(value, bool) or not isinstance(value, int):
+                raise ValueError(f"{name} must be an integer")
+        if step_size is not None and (isinstance(step_size, bool) or not isinstance(step_size, int)):
+            raise ValueError("step_size must be an integer")
+        holdout_size = payload.get("holdout_size")
+        if holdout_size is not None and (
+            isinstance(holdout_size, bool) or not isinstance(holdout_size, int)
+        ):
+            raise ValueError("holdout_size must be a positive integer")
+        parameters_by_strategy = payload.get("strategy_parameters", {})
+        backtest_parameters = payload.get("backtest_parameters", {})
+        if not isinstance(parameters_by_strategy, dict) or not isinstance(backtest_parameters, dict):
+            raise ValueError("strategy_parameters and backtest_parameters must be objects")
+
+        definitions = strategy_registry.list()
+        resolved_by_strategy = {}
+        for definition in definitions:
+            strategy_id = definition["strategy_id"]
+            supplied = parameters_by_strategy.get(strategy_id, {})
+            resolved_by_strategy[strategy_id] = strategy_registry.resolve_parameters(
+                strategy_id, supplied
+            )
+
+        batch_id = str(uuid4())
+        evaluations = []
+        for definition in definitions:
+            strategy_id = definition["strategy_id"]
+            resolved = resolved_by_strategy[strategy_id]
+            if holdout_size is not None:
+                result = evaluate_with_untouched_holdout(
+                    frame,
+                    registry=strategy_registry,
+                    strategy_id=strategy_id,
+                    strategy_parameters=resolved,
+                    development_train_size=train_size,
+                    development_test_size=test_size,
+                    development_step_size=step_size,
+                    holdout_size=holdout_size,
+                    backtest_parameters=backtest_parameters,
+                )
+                evaluation_mode = "walk_forward_plus_untouched_holdout"
+                strategy_result = result["holdout"]
+            else:
+                result = evaluate_registered_strategy(
+                    frame,
+                    registry=strategy_registry,
+                    strategy_id=strategy_id,
+                    strategy_parameters=resolved,
+                    train_size=train_size,
+                    test_size=test_size,
+                    step_size=step_size,
+                    backtest_parameters=backtest_parameters,
+                )
+                evaluation_mode = "walk_forward"
+                strategy_result = result
+
+            experiment = build_experiment_record(
+                frame=frame,
+                result=result,
+                market=market,
+                symbol=symbol,
+                timeframe=timeframe,
+                strategy=strategy_id,
+                strategy_version=definition["version"],
+                parameters={
+                    "strategy_parameters": resolved,
+                    "train_size": train_size,
+                    "test_size": test_size,
+                    "step_size": step_size if step_size is not None else test_size,
+                    "holdout_size": holdout_size,
+                    "backtest_parameters": backtest_parameters,
+                },
+                dataset_id=payload.get("dataset_id"),
+                provider=payload.get("provider"),
+            )
+            experiment["evaluation_mode"] = evaluation_mode
+            experiment["research_batch_id"] = batch_id
+            experiment["provenance_status"] = "unverified_user_supplied"
+            saved = store.save_experiment(experiment)
+            evaluations.append({
+                "strategy_id": strategy_id,
+                "version": definition["version"],
+                "experiment_id": saved["id"],
+                "trade_count": strategy_result["trade_count"],
+                "mean_fold_return_pct": strategy_result.get("mean_fold_return_pct"),
+                "median_fold_return_pct": strategy_result.get("median_fold_return_pct"),
+                "benchmark_mean_fold_return_pct": strategy_result["comparison"]["benchmark_mean_fold_return_pct"],
+                "strategy_minus_benchmark_pct_points": strategy_result["comparison"]["strategy_minus_benchmark_pct_points"],
+                "holdout_size": holdout_size,
+            })
+        return {
+            "research_batch_id": batch_id,
+            "market": market,
+            "symbol": symbol.upper(),
+            "timeframe": timeframe,
+            "evaluation_mode": "walk_forward_plus_untouched_holdout" if holdout_size is not None else "walk_forward",
+            "evaluations": evaluations,
+            "selection_policy": (
+                "No automatic winner is selected. Comparing multiple strategies creates "
+                "selection and multiple-testing risk; use development results for research "
+                "and preserve the final holdout for one pre-registered confirmation."
+            ),
+            "provenance_status": "unverified_user_supplied",
+            "execution_authority": "none",
+        }
 
 
 @app.get("/api/status")
