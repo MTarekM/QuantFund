@@ -25,3 +25,10 @@ An optional `holdout_size` field reserves the final chronological bars as a sing
 The response compares mean fold return with (1) a simple, fully invested, long-only buy-and-hold reference over the same test folds, net of configured round-trip fee/slippage assumptions, and (2) a flat zero-return reference. This buy-and-hold comparator is not risk-matched and is not a substitute for a portfolio benchmark.
 
 Every evaluation (including the holdout split size, when used) is saved to the experiment registry with strategy ID/version, resolved parameters, data fingerprint, walk-forward settings, results and trade ledger. User-supplied bars remain `unverified_user_supplied`; caller-supplied provider labels are not proof of provenance. This endpoint does not submit or authorize paper orders.
+
+
+## Run a full registered-strategy sweep
+
+`POST /api/strategy-sweep` evaluates every registered strategy on the same symbol, timeframe, chronological development folds and optional untouched holdout. Optional per-strategy overrides are supplied under `strategy_parameters`, keyed by registered strategy ID. Unknown strategy groups are rejected.
+
+The endpoint persists one experiment per strategy, linked by a shared `research_batch_id`. It returns comparable out-of-sample and benchmark summaries but deliberately does not rank or automatically select a winner. Evaluating several strategies on the same historical sample creates multiple-testing and selection bias; any candidate chosen from development results requires a separately preserved, pre-registered holdout confirmation.
