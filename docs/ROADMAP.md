@@ -25,6 +25,7 @@
 - Hypothesis registry with pre-registered acceptance criteria.
 - Event-driven backtester with realistic fees, taxes, spread, slippage and liquidity.
 - Chronological expanding-window walk-forward evaluator with per-decision causal signal callbacks (implemented as a Python research module; not yet exposed as an HTTP endpoint).
+- Reviewed, versioned strategy allowlist with causal callbacks for EMA momentum, trend pullback and volatility breakout (implemented; baseline hypotheses only).
 - Untouched holdout evaluation remains required after model selection.
 - Benchmark, regime, robustness, parameter-sensitivity and multiple-testing reports.
 
