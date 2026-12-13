@@ -1,0 +1,22 @@
+# Render Blueprint for a no-cost test deployment.
+# Free instances have ephemeral storage and may spin down; do not use for durable research data.
+services:
+  - type: web
+    name: quantfund-test
+    runtime: docker
+    plan: free
+    region: frankfurt
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /ready
+    autoDeploy: true
+    envVars:
+      - key: QUANTFUND_ENVIRONMENT
+        value: production
+      - key: QUANTFUND_PAPER_ONLY
+        value: "true"
+      - key: QUANTFUND_DATABASE_URL
+        value: sqlite:///./quantfund.db
+      - key: QUANTFUND_API_KEY
+        generateValue: true
+      - key: QUANTFUND_CODE_VERSION
+        value: unknown
