@@ -149,3 +149,22 @@ def test_research_batch_lookup_and_legacy_schema_migration(tmp_path):
     restored = store.list_experiments_by_batch("batch-1")
     assert [item["id"] for item in restored] == ["batch-exp-1", "batch-exp-2"]
     assert store.list_experiments_by_batch("missing") == []
+
+
+def test_agent_run_survives_store_recreation_and_is_listable(tmp_path):
+    url = f"sqlite:///{tmp_path / 'agent-runs.db'}"
+    first = SQLiteStore(url)
+    record = {
+        "id": "run-1",
+        "agent_id": "cro",
+        "created_at": "2026-12-13T00:00:00+00:00",
+        "status": "completed",
+        "analysis_mode": "llm",
+        "request_sha256": "a" * 64,
+        "response_sha256": "b" * 64,
+        "result": {"execution_authority": "none"},
+    }
+    first.save_agent_run(record)
+    second = SQLiteStore(url)
+    assert second.get_agent_run("run-1") == record
+    assert second.list_agent_runs() == [record]
