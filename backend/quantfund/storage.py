@@ -91,6 +91,21 @@ class SQLiteStore:
                 ON agent_runs(panel_id, created_at ASC)
             """)
             connection.execute("""
+                CREATE TABLE IF NOT EXISTS market_datasets (
+                    id TEXT PRIMARY KEY,
+                    created_at TEXT NOT NULL,
+                    market TEXT NOT NULL,
+                    symbol TEXT NOT NULL,
+                    timeframe TEXT NOT NULL,
+                    dataset_sha256 TEXT NOT NULL,
+                    payload TEXT NOT NULL
+                )
+            """)
+            connection.execute("""
+                CREATE INDEX IF NOT EXISTS idx_market_datasets_created
+                ON market_datasets(created_at DESC)
+            """)
+            connection.execute("""
                 CREATE TABLE IF NOT EXISTS experiment_runs (
                     id TEXT PRIMARY KEY,
                     created_at TEXT NOT NULL,
@@ -189,6 +204,58 @@ class SQLiteStore:
                 "SELECT payload FROM paper_orders ORDER BY created_at DESC, id"
             ).fetchall()
             return [PaperOrder.model_validate_json(row["payload"]) for row in rows]
+        finally:
+            if self._memory_connection is None:
+                connection.close()
+
+    def save_dataset(self, dataset: dict) -> dict:
+        """Persist one immutable OHLCV dataset and its provenance manifest."""
+        import json
+
+        required = {"id", "created_at", "market", "symbol", "timeframe", "dataset_sha256", "bars"}
+        if not isinstance(dataset, dict) or not required.issubset(dataset):
+            raise ValueError("Dataset record is missing required identity or OHLCV fields")
+        payload = json.dumps(dataset, sort_keys=True, separators=(",", ":"), allow_nan=False)
+        connection = self._connect()
+        try:
+            connection.execute(
+                """INSERT INTO market_datasets(id, created_at, market, symbol,
+                   timeframe, dataset_sha256, payload) VALUES (?, ?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(id) DO NOTHING""",
+                (dataset["id"], dataset["created_at"], dataset["market"], dataset["symbol"],
+                 dataset["timeframe"], dataset["dataset_sha256"], payload),
+            )
+            connection.commit()
+        finally:
+            if self._memory_connection is None:
+                connection.close()
+        return dataset
+
+    def get_dataset(self, dataset_id: str) -> dict | None:
+        import json
+
+        connection = self._connect()
+        try:
+            row = connection.execute(
+                "SELECT payload FROM market_datasets WHERE id=?", (dataset_id,)
+            ).fetchone()
+            return json.loads(row["payload"]) if row else None
+        finally:
+            if self._memory_connection is None:
+                connection.close()
+
+    def list_datasets(self, limit: int = 100) -> list[dict]:
+        import json
+
+        if not 1 <= limit <= 500:
+            raise ValueError("limit must be between 1 and 500")
+        connection = self._connect()
+        try:
+            rows = connection.execute(
+                "SELECT payload FROM market_datasets ORDER BY created_at DESC, id DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+            return [json.loads(row["payload"]) for row in rows]
         finally:
             if self._memory_connection is None:
                 connection.close()
