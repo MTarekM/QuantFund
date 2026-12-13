@@ -27,7 +27,7 @@ def test_signal_enters_on_next_bar_open_and_respects_stop_first():
 
 def test_costs_reduce_profit():
     frame = bars()
-    frame.loc[frame.index[2], ["High", "Low", "Close"]] = [105, 101, 104]
+    frame.loc[frame.index[2], ["High", "Low", "Close"]] = [105, 99, 104]
     no_cost = run_backtest(frame, fee_bps=0, slippage_bps=0)
     with_cost = run_backtest(frame, fee_bps=10, slippage_bps=10)
     assert with_cost["final_equity"] < no_cost["final_equity"]
