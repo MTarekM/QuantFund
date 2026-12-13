@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -330,6 +330,73 @@ def create_dataset(payload: dict):
         dataset["quality_assessment"] = quality
         return _dataset_summary(store.save_dataset(dataset))
     except (ValueError, TypeError, KeyError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post("/api/datasets/csv")
+async def create_dataset_from_csv(
+    request: Request,
+    market: str,
+    symbol: str,
+    timeframe: str,
+    timezone_name: str | None = None,
+):
+    """Import a CSV export; naive timestamps require an explicit IANA timezone."""
+    import pandas as pd
+    from ..market_data import SuppliedBarsAdapter, assess_market_data
+
+    raw = await request.body()
+    if not raw:
+        raise HTTPException(status_code=422, detail="CSV body is empty")
+    if len(raw) > 25_000_000:
+        raise HTTPException(status_code=413, detail="CSV upload exceeds 25 MB")
+    try:
+        csv_frame = pd.read_csv(pd.io.common.BytesIO(raw))
+        columns = {str(column).strip().lower(): column for column in csv_frame.columns}
+        aliases = {
+            "timestamp": ("timestamp", "datetime", "date", "time"),
+            "Open": ("open",),
+            "High": ("high",),
+            "Low": ("low",),
+            "Close": ("close",),
+            "Volume": ("volume",),
+        }
+        selected = {}
+        for target, names in aliases.items():
+            match = next((columns[name] for name in names if name in columns), None)
+            if match is None:
+                raise ValueError(f"CSV is missing required column: {target}")
+            selected[target] = match
+        parsed = [pd.Timestamp(value) for value in csv_frame[selected["timestamp"]]]
+        naive = [stamp.tzinfo is None for stamp in parsed]
+        if any(naive) and not all(naive):
+            raise ValueError("CSV cannot mix timezone-aware and naive timestamps")
+        if all(naive):
+            if not timezone_name:
+                raise ValueError("CSV timestamps are naive; provide timezone_name such as Africa/Cairo or America/New_York")
+            index = pd.DatetimeIndex(parsed).tz_localize(
+                timezone_name, ambiguous="raise", nonexistent="raise"
+            ).tz_convert("UTC")
+        else:
+            index = pd.DatetimeIndex([stamp.tz_convert("UTC") for stamp in parsed])
+        frame = pd.DataFrame({
+            column: pd.to_numeric(csv_frame[source], errors="raise")
+            for column, source in selected.items() if column != "timestamp"
+        }, index=index)
+        frame.index.name = "timestamp"
+        rows = frame.reset_index().to_dict("records")
+        parsed_market = Market(market)
+        parsed_timeframe = Timeframe(timeframe)
+        loaded, manifest = SuppliedBarsAdapter().load(
+            rows, parsed_market, symbol, parsed_timeframe
+        )
+        quality = assess_market_data(loaded, manifest)
+        if quality["structure_status"] != "valid":
+            raise ValueError({"data_issues": quality["issues"]})
+        dataset = build_dataset_record(loaded, manifest)
+        dataset["quality_assessment"] = quality
+        return _dataset_summary(store.save_dataset(dataset))
+    except (ValueError, TypeError, KeyError, pd.errors.ParserError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
