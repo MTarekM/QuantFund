@@ -81,3 +81,84 @@ def test_portfolio_risk_reports_null_correlation_for_constant_returns():
 def test_portfolio_risk_rejects_boolean_equity():
     with pytest.raises(ValueError, match="numeric"):
         analyze_portfolio_risk({"AAA": make_frame()}, initial_equity=True)
+
+
+def rows_for_api(frame):
+    return [{
+        "timestamp": timestamp.isoformat(),
+        "Open": float(row.Open),
+        "High": float(row.High),
+        "Low": float(row.Low),
+        "Close": float(row.Close),
+        "Volume": float(row.Volume),
+    } for timestamp, row in frame.iterrows()]
+
+
+def test_portfolio_risk_api_persists_and_retrieves_analysis(monkeypatch):
+    from fastapi.testclient import TestClient
+    from quantfund import storage
+    from quantfund.api import main
+
+    monkeypatch.setattr(main, "store", storage.SQLiteStore("sqlite:///:memory:"))
+    client = TestClient(main.app)
+    datasets = []
+    for symbol, frame in [
+        ("AAA", make_frame(drift=0.001)),
+        ("BBB", make_frame(drift=0.0005, offset=15)),
+    ]:
+        response = client.post("/api/datasets", json={
+            "market": "US", "symbol": symbol, "timeframe": "1d",
+            "bars": rows_for_api(frame),
+        })
+        assert response.status_code == 200, response.text
+        datasets.append(response.json())
+
+    response = client.post("/api/portfolio/risk", json={
+        "dataset_ids": [item["id"] for item in datasets],
+        "weights": {"AAA": 0.6, "BBB": 0.4},
+        "initial_equity": 25_000,
+    })
+    assert response.status_code == 200, response.text
+    analysis = response.json()
+    assert analysis["provenance_status"] == "unverified_user_supplied"
+    assert analysis["result"]["gross_exposure_pct"] == 100.0
+    assert analysis["execution_authority"] == "none"
+    retrieved = client.get(f"/api/portfolio/analyses/{analysis['id']}")
+    assert retrieved.status_code == 200
+    assert retrieved.json()["dataset_ids"] == analysis["dataset_ids"]
+    assert client.get("/api/portfolio/analyses").json()[0]["id"] == analysis["id"]
+
+
+def test_portfolio_risk_api_requires_daily_datasets(monkeypatch):
+    from fastapi.testclient import TestClient
+    from quantfund import storage
+    from quantfund.api import main
+
+    monkeypatch.setattr(main, "store", storage.SQLiteStore("sqlite:///:memory:"))
+    client = TestClient(main.app)
+    dataset = client.post("/api/datasets", json={
+        "market": "US", "symbol": "AAA", "timeframe": "4h",
+        "bars": rows_for_api(make_frame()),
+    }).json()
+    response = client.post("/api/portfolio/risk", json={"dataset_ids": [dataset["id"]]})
+    assert response.status_code == 422
+    assert "daily" in response.text
+
+
+def test_portfolio_risk_api_rejects_duplicate_symbols(monkeypatch):
+    from fastapi.testclient import TestClient
+    from quantfund import storage
+    from quantfund.api import main
+
+    monkeypatch.setattr(main, "store", storage.SQLiteStore("sqlite:///:memory:"))
+    client = TestClient(main.app)
+    ids = []
+    for _ in range(2):
+        dataset = client.post("/api/datasets", json={
+            "market": "US", "symbol": "AAA", "timeframe": "1d",
+            "bars": rows_for_api(make_frame()),
+        }).json()
+        ids.append(dataset["id"])
+    response = client.post("/api/portfolio/risk", json={"dataset_ids": ids})
+    assert response.status_code == 422
+    assert "one dataset per symbol" in response.text
