@@ -92,3 +92,44 @@ def table(rows: dict[str, dict], cols: list[str]) -> str:
     body = "".join("| " + name + " | " + " | ".join(_fmt(m.get(c, "")) for c in cols) + " |\n"
                    for name, m in rows.items())
     return head + body
+
+
+def snapshot_forward_test(daily: dict[str, pd.DataFrame], ranking: pd.DataFrame,
+                          asof, end=None, bench: pd.DataFrame | None = None,
+                          cost_bps: float = 25.0) -> dict[str, dict]:
+    """Point-in-time test of one dated fundamental ranking.
+
+    Each stock is bought at the OPEN of the first session after `asof` (the ranking used data up
+    to `asof`) and valued at the last close up to `end`, costs on both sides, equal weight.
+    """
+    asof = pd.Timestamp(asof)
+    cost = cost_bps / 10_000
+    rets = {}
+    for t in ranking["ticker"].astype(str).str.upper():
+        d = daily.get(t)
+        if d is None:
+            continue
+        d = d.loc[d.index > asof]
+        if end is not None:
+            d = d.loc[:pd.Timestamp(end)]
+        if len(d) < 2:
+            continue
+        rets[t] = (d["close"].iloc[-1] * (1 - cost)) / (d["open"].iloc[0] * (1 + cost)) - 1
+    r = ranking.assign(ticker=ranking["ticker"].astype(str).str.upper())
+    r["ret"] = r["ticker"].map(rets)
+    groups = {"Top 3 by rank": r.nsmallest(3, "rank"),
+              "Buy (top 15)": r[r["label"] == "Buy"], "Watch (16-40)": r[r["label"] == "Watch"],
+              "DontBuy": r[r["label"] == "DontBuy"], "All ranked": r[r["rank"].notna()]}
+    out = {}
+    for name, g in groups.items():
+        x = g["ret"].dropna()
+        if len(x):
+            out[name] = {"stocks": len(x), "avg_return_pct": 100 * x.mean(),
+                         "median_return_pct": 100 * x.median(), "pct_up": 100 * (x > 0).mean()}
+    if bench is not None and not bench.empty:
+        b = bench.loc[bench.index > asof]
+        if end is not None:
+            b = b.loc[:pd.Timestamp(end)]
+        if len(b) > 1:
+            out["EGX30 (index)"] = {"avg_return_pct": 100 * (b["close"].iloc[-1] / b["open"].iloc[0] - 1)}
+    return out

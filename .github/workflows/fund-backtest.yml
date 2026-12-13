@@ -40,4 +40,6 @@ jobs:
         if: always()
         with:
           name: fund-backtest
-          path: reports/
+          path: |
+            reports/
+            data/

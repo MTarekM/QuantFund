@@ -210,3 +210,36 @@ def test_tradingview_reader_parses_frames_without_network():
     assert list(df["close"]) == [10.5, 11.5]
     assert "~m~4~m~~h~1" in ws.sent  # heartbeat echoed
     assert not any("password" in s or "auth_token\",[\"ey" in s for s in ws.sent)
+
+
+def test_sheet_export_is_read_and_its_labels_kept(tmp_path):
+    from quantfund.fund.fundamental import load_fundamentals
+
+    csv = tmp_path / "strategies.csv"
+    csv.write_text(
+        "Ticker,Stock,Sector,Investable,ClosePrice,EPS,BVPS,GrossProfitMargin,ROAE,"
+        "Total score,Total rank,Investable rank,Total Strategy\n"
+        'AAA.CA,A,S1,Yes,"1,174.00",27.09,37.27,42.1%,79.7%,83.6,1,1,Buy\n'
+        "BBB.CA,B,S1,No,3.43,(0.50),1.00,(5.0%),2.0%,81.1,2,,DontBuy\n"
+        "CCC.CA,C,S2,Yes,66.92,4.00,30.00,30.0%,20.0%,79.2,3,2,Buy\n")
+    df = load_fundamentals(str(csv))
+    assert list(df["ticker"]) == ["AAA", "BBB", "CCC"]
+    assert df.loc[0, "price"] == 1174.0 and df.loc[1, "eps_ttm"] == -0.5
+    assert abs(df.loc[0, "gross_margin"] - 0.421) < 1e-9
+    out = rank_fundamentals(df)
+    assert set(out["source"]) == {"sheet"}
+    assert out.set_index("ticker").loc["AAA", "label"] == "Buy"
+    assert "port_rank" in out
+
+
+def test_snapshot_forward_test_buys_next_open():
+    from quantfund.fund.report import snapshot_forward_test
+
+    idx = pd.bdate_range("2026-10-14", periods=5)
+    up = pd.DataFrame({"open": [9, 10, 10, 10, 10], "high": 12, "low": 9,
+                       "close": [9, 10, 11, 11, 12], "volume": 1}, index=idx)
+    down = up.assign(close=[9, 10, 9, 9, 8])
+    ranking = pd.DataFrame({"ticker": ["UP", "DN"], "rank": [1, 2], "label": ["Buy", "DontBuy"]})
+    res = snapshot_forward_test({"UP": up, "DN": down}, ranking, "2026-10-15", cost_bps=0)
+    assert round(res["Buy (top 15)"]["avg_return_pct"]) == 20   # 10 -> 12, bought on 16 Oct open
+    assert round(res["DontBuy"]["avg_return_pct"]) == -20

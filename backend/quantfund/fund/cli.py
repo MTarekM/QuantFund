@@ -19,8 +19,15 @@ import pandas as pd
 from .agents import FundCoordinator
 from .backtest import BookConfig, simulate
 from .data import fetch_tradingview, load_csv_dir, load_universe
-from .fundamental import load_fundamentals
-from .report import buy_and_hold, metrics, table, walk_forward_select, window
+from .fundamental import load_fundamentals, rank_fundamentals
+from .report import (
+    buy_and_hold,
+    metrics,
+    snapshot_forward_test,
+    table,
+    walk_forward_select,
+    window,
+)
 from .strategy_rules import bb8_signals, rsi2_signals
 from .technical import V7_PARAMS, egx_regime, v7_signals
 
@@ -152,6 +159,16 @@ def cmd_scan(a):
     print(json.dumps(FundCoordinator().run(ctx), default=str, indent=1))
 
 
+def cmd_fundtest(a):
+    egx30, _, _ = _indices(a.indices)
+    ranked = rank_fundamentals(load_fundamentals(a.snapshot))
+    res = snapshot_forward_test(load_csv_dir(a.egx), ranked, a.asof, a.end, egx30, a.cost_bps)
+    text = (f"# Fundamental ranking dated {a.asof}: forward returns\n\nRanking source: "
+            f"{ranked['source'].iloc[0]}. Bought at the next open, {a.cost_bps:g} bps per side.\n\n"
+            + table(res, ["stocks", "avg_return_pct", "median_return_pct", "pct_up"]))
+    print(text)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="quantfund.fund")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -173,8 +190,15 @@ def main(argv=None):
     s.add_argument("--capital", type=float, default=0.0)
     s.add_argument("--orders-used", type=int, default=0)
     s.add_argument("--asof")
+    t = sub.add_parser("fundtest", help="forward test of one dated fundamental ranking")
+    t.add_argument("--egx", required=True)
+    t.add_argument("--snapshot", required=True)
+    t.add_argument("--asof", required=True)
+    t.add_argument("--end")
+    t.add_argument("--indices")
+    t.add_argument("--cost-bps", type=float, default=25.0)
     a = ap.parse_args(argv)
-    {"fetch": cmd_fetch, "backtest": cmd_backtest, "scan": cmd_scan}[a.cmd](a)
+    {"fetch": cmd_fetch, "backtest": cmd_backtest, "scan": cmd_scan, "fundtest": cmd_fundtest}[a.cmd](a)
 
 
 if __name__ == "__main__":
