@@ -1,0 +1,188 @@
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+from quantfund.fund.agents import FundCoordinator, PortfolioRiskAgent
+from quantfund.fund.backtest import BookConfig, simulate
+from quantfund.fund.data import load_universe
+from quantfund.fund.fundamental import STRATEGIES, rank_fundamentals
+from quantfund.fund.report import metrics, walk_forward_select
+from quantfund.fund.strategy_rules import bb8_signals, rsi2_signals
+from quantfund.fund.technical import egx_regime, v7_signals
+
+IDX = pd.bdate_range("2023-01-02", periods=420)
+
+
+def _bars(seed, drift=0.0008, vol=0.02, spikes=True, price=100.0, base_vol=12.0):
+    rng = np.random.default_rng(seed)
+    r = rng.normal(drift, vol, len(IDX))
+    if spikes:
+        jump = rng.random(len(IDX)) < 0.02
+        r[jump] += 0.09
+    c = price * np.exp(np.cumsum(r))
+    o = np.r_[c[0], c[:-1]] * (1 + rng.normal(0, 0.003, len(IDX)))
+    h = np.maximum(o, c) * (1 + np.abs(rng.normal(0, 0.008, len(IDX))))
+    lo = np.minimum(o, c) * (1 - np.abs(rng.normal(0, 0.008, len(IDX))))
+    v = rng.lognormal(base_vol, 0.3, len(IDX))
+    if spikes:
+        v[jump] *= 9
+    return pd.DataFrame({"open": o, "high": h, "low": lo, "close": c, "volume": v}, index=IDX)
+
+
+def _universe(n=25):
+    return {f"S{i}": _bars(i) for i in range(n)}
+
+
+def _regime():
+    idx = _bars(999, drift=0.002, vol=0.005, spikes=False)
+    return egx_regime(idx, idx), idx
+
+
+def _keys(df):
+    return set(zip(df["date"], df["symbol"])) if len(df) else set()
+
+
+def test_signals_are_causal():
+    daily = _universe()
+    regime, _ = _regime()
+    cut = IDX[300]
+    trunc = {s: d.loc[:cut] for s, d in daily.items()}
+    for fn in (lambda d: v7_signals(d, regime), lambda d: bb8_signals(d, regime),
+               lambda d: rsi2_signals(d)):
+        full = fn(daily)
+        part = fn(trunc)
+        full_before = full[full["date"] <= cut] if len(full) else full
+        assert _keys(full_before) == _keys(part)
+
+
+def test_v7_finds_spikes_and_respects_regime():
+    daily = _universe()
+    regime, _ = _regime()
+    sig = v7_signals(daily, regime)
+    assert len(sig) > 0
+    assert (sig["stop"] < sig["entry_ref"]).all()
+    assert (sig["stop"] >= sig["entry_ref"] * 0.92 - 1e-9).all()
+    off = pd.Series(False, index=IDX)
+    assert v7_signals(daily, off).empty
+    assert v7_signals(daily, pd.Series(dtype=bool)).empty  # missing index data = switch off
+
+
+def _one_bar_frame(rows):
+    return pd.DataFrame(rows, index=pd.bdate_range("2024-01-01", periods=len(rows)),
+                        columns=["open", "high", "low", "close", "volume"])
+
+
+def test_buystop_fills_next_day_and_skips_gaps():
+    d = _one_bar_frame([[10, 10.2, 9.9, 10, 1e6], [10.1, 10.6, 10.0, 10.5, 1e6],
+                        [10.5, 10.7, 10.4, 10.6, 1e6], [10.6, 10.7, 10.5, 10.6, 1e6]])
+    sig = pd.DataFrame([{"date": d.index[0], "symbol": "A", "strategy": "EGX-BB8", "entry_type": "buystop",
+                             "entry_ref": 10.3, "stop": 9.5, "score": 1.0, "turnover20": 1e9}])
+    r = simulate({"A": d}, sig, BookConfig(cost_bps=0, dd_pause=-1, dd_half=-1))
+    t = r.trades if len(r.trades) else None
+    eq = r.equity
+    assert eq.index[0] == d.index[0]
+    # filled on day 2 at the pivot (open 10.1 below pivot), not on the signal day
+    assert eq.iloc[0] == 100_000
+    assert eq.iloc[1] != 100_000
+    assert t is None or t.iloc[0]["entry"] == 10.3
+    gap = _one_bar_frame([[10, 10.2, 9.9, 10, 1e6], [10.7, 10.9, 10.6, 10.8, 1e6]])
+    r2 = simulate({"A": gap}, sig, BookConfig(cost_bps=0))
+    assert r2.equity.iloc[-1] == 100_000  # opened > 3 % above pivot: no trade
+
+
+def test_stop_gap_fills_at_open_and_costs_apply():
+    d = _one_bar_frame([[10, 10.1, 9.9, 10, 1e6], [9.0, 9.2, 8.8, 9.1, 1e6]])
+    sig = pd.DataFrame([{"date": d.index[0], "symbol": "A", "strategy": "EGX-V7", "entry_type": "close",
+                             "entry_ref": 10.0, "stop": 9.5, "score": 1.0, "turnover20": 1e9}])
+    r = simulate({"A": d}, sig, BookConfig(cost_bps=50))
+    tr = r.trades.iloc[0]
+    assert tr["reason"] == "stop_gap" and tr["exit"] == 9.0
+    assert tr["ret_pct"] < -10.0  # -10 % move plus costs on both sides
+
+
+def test_book_limits_hold():
+    daily = _universe(30)
+    regime, _ = _regime()
+    sigs = pd.concat([v7_signals(daily, regime), bb8_signals(daily, regime)], ignore_index=True)
+    r = simulate(daily, sigs, BookConfig())
+    tr = r.trades
+    assert len(tr) > 0
+    events = sorted([(t, 1) for t in tr.entry_date] + [(t, -1) for t in tr.exit_date],
+                    key=lambda x: (x[0], x[1]))
+    open_n = peak = 0
+    for _, k in events:
+        open_n += k
+        peak = max(peak, open_n)
+    assert peak <= 3
+    assert (r.equity > 0).all()
+
+
+def test_fundamental_ranker_orders_cheap_quality_first():
+    n = 60
+    rng = np.random.default_rng(1)
+    df = pd.DataFrame({"ticker": [f"T{i}" for i in range(n)], "sector": ["A", "B"] * (n // 2),
+                           "investable": ["Yes"] * n, "price": rng.uniform(5, 50, n),
+                           "shares": 1e8, "eps_ttm": rng.uniform(0.2, 3, n), "bvps": rng.uniform(2, 20, n),
+                           "revenue_ttm": rng.uniform(5e8, 5e9, n), "gross_profit_ttm": rng.uniform(1e8, 1e9, n),
+                           "ebitda_ttm": rng.uniform(1e8, 8e8, n), "total_debt": rng.uniform(0, 1e9, n),
+                           "cash": rng.uniform(0, 5e8, n), "total_assets": rng.uniform(2e9, 6e9, n),
+                           "total_equity": rng.uniform(1e9, 3e9, n), "current_assets": 1e9,
+                           "current_liabilities": rng.uniform(3e8, 1e9, n), "ocf_ttm": rng.uniform(-1e8, 6e8, n),
+                           "capex_ttm": 1e8, "dividend_ps": rng.uniform(0, 1, n), "eps_growth": rng.uniform(-0.2, 0.5, n)})
+    best = {"ticker": "GOOD", "sector": "A", "investable": "Yes", "price": 10.0, "shares": 1e8, "eps_ttm": 2.5,
+                "bvps": 20.0, "revenue_ttm": 5e9, "gross_profit_ttm": 2e9, "ebitda_ttm": 1.5e9, "total_debt": 0.0,
+                "cash": 1e9, "total_assets": 3e9, "total_equity": 2.5e9, "current_assets": 2e9,
+                "current_liabilities": 3e8, "ocf_ttm": 1.2e9, "capex_ttm": 1e8, "dividend_ps": 1.0, "eps_growth": 0.6}
+    worst = {"ticker": "BAD", "sector": "A", "investable": "Yes", "price": 60.0, "shares": 1e8, "eps_ttm": 0.1,
+                 "bvps": 1.0, "revenue_ttm": 2e8, "gross_profit_ttm": 1e7, "ebitda_ttm": 1e7, "total_debt": 3e9,
+                 "cash": 0.0, "total_assets": 6e9, "total_equity": 2e8, "current_assets": 2e8,
+                 "current_liabilities": 1e9, "ocf_ttm": -2e8, "capex_ttm": 2e8, "dividend_ps": 0.0, "eps_growth": -0.5}
+    out = rank_fundamentals(pd.concat([df, pd.DataFrame([best, worst])], ignore_index=True))
+    assert len(STRATEGIES) == 29
+    assert out.iloc[0]["ticker"] == "GOOD" and out.iloc[0]["label"] == "Buy"
+    bad = out.set_index("ticker").loc["BAD"]
+    assert bad["label"] == "DontBuy" and bad["rank"] >= n - 5
+    assert (out["label"] == "Buy").sum() == 15
+
+
+def test_agents_are_signal_only_and_respect_limits():
+    agent = PortfolioRiskAgent()
+    cands = [{"symbol": f"X{i}", "strategy": "EGX-V7", "entry_ref": 10.0, "score": 5 - i, "turnover20": 1e9}
+             for i in range(5)]
+    res = agent.run({"candidates": cands, "held": ["H1"], "capital": 90_000})
+    assert res["execution_authority"] == "none"
+    assert len(res["result"]["suggested_entries"]) == 2  # 3 max minus 1 held
+    assert res["result"]["suggested_entries"][0]["suggested_cash"] == 30_000
+    full = agent.run({"candidates": cands, "held": ["A", "B", "C"]})["result"]
+    assert full["suggested_entries"] == []
+    spent = agent.run({"candidates": cands, "orders_used_this_month": 49})["result"]
+    assert spent["suggested_entries"] == []
+    regime_idx = _bars(999, drift=0.002, vol=0.005, spikes=False)
+    out = FundCoordinator().run({"egx_daily": _universe(10), "egx30": regime_idx, "egx70ewi": regime_idx,
+                                     "held": [], "capital": 100_000})
+    assert out["execution_authority"] == "none"
+    assert len(out["result"]["portfolio"]["suggested_entries"]) <= 3
+
+
+def test_fund_package_has_no_broker_or_login_code():
+    src = " ".join(p.read_text().lower() for p in Path("backend/quantfund/fund").glob("*.py"))
+    for banned in ("paper_broker", "place_order", "submit_order", "cancel_order", "thndr.",
+                   "password", "import requests"):
+        assert banned not in src
+
+
+def test_walk_forward_uses_only_past_quarters_and_metrics():
+    idx = pd.bdate_range("2023-01-02", periods=600)
+    a = pd.Series(np.linspace(1, 2, 600), index=idx)
+    b = pd.Series(np.linspace(1, 1.2, 600), index=idx)
+    _eq, picks = walk_forward_select({"a": a, "b": b})
+    assert picks[0][1] == "cash" and picks[1][1] == "cash"
+    assert all(p == "a" for _, p in picks[2:])
+    m = metrics(a * 100)
+    assert round(m["total_return_pct"]) == 100 and m["max_drawdown_pct"] == 0
+
+
+def test_universe_files_load():
+    egx, us = load_universe("egx"), load_universe("us")
+    assert len(egx) > 200 and "COMI" in egx
+    assert len(us) > 100 and all(":" in s for s in us)

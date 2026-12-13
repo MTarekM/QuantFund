@@ -31,6 +31,13 @@ QuantFund is designed as a research organization rather than a chart dashboard. 
 
 Agents produce structured proposals and evidence. They do not receive authority to bypass risk checks or place real orders.
 
+## Agentic fund (scanner agents)
+
+The `quantfund.fund` package runs the EGX technical scanner, the strategy scanner (BB-8, US RSI(2))
+and the 29-strategy fundamental ranker as signal-only agents feeding a 3-position, no-leverage
+portfolio and risk agent. See [docs/AGENTIC_FUND.md](docs/AGENTIC_FUND.md) for use and for what the
+backtest can and cannot show.
+
 ## Architecture
 
 - **API:** FastAPI service under `backend/quantfund/api`.
