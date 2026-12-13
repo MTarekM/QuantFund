@@ -512,15 +512,30 @@ def run_strategy_sweep(payload: dict):
     """Evaluate every registered strategy on identical chronological splits."""
     import pandas as pd
 
-    rows = payload.get("bars")
+    dataset_id = payload.get("dataset_id")
+    dataset = None
+    if dataset_id is not None:
+        if "bars" in payload:
+            raise HTTPException(status_code=422, detail="Provide dataset_id or bars, not both")
+        dataset = store.get_dataset(str(dataset_id))
+        if dataset is None:
+            raise HTTPException(status_code=404, detail="Dataset not found")
+        rows = dataset["bars"]
+    else:
+        rows = payload.get("bars")
     if not isinstance(rows, list) or not rows:
         raise HTTPException(status_code=422, detail="bars must be a non-empty list")
     if len(rows) > 100_000:
         raise HTTPException(status_code=413, detail="A maximum of 100000 bars is accepted per evaluation")
     try:
-        market = str(payload.get("market", "")).upper()
-        timeframe = str(payload.get("timeframe", ""))
-        symbol = str(payload.get("symbol", "")).strip()
+        market = str(payload.get("market", dataset["market"] if dataset else "")).upper()
+        timeframe = str(payload.get("timeframe", dataset["timeframe"] if dataset else ""))
+        symbol = str(payload.get("symbol", dataset["symbol"] if dataset else "")).strip()
+        if dataset and (
+            market != dataset["market"] or timeframe != dataset["timeframe"]
+            or symbol.upper() != dataset["symbol"]
+        ):
+            raise ValueError("Market, symbol and timeframe must match the selected dataset")
         if market not in {"EGX", "US"}:
             raise ValueError("market must be EGX or US")
         if timeframe not in {"15m", "4h", "1d"}:
@@ -611,7 +626,7 @@ def run_strategy_sweep(payload: dict):
                     "holdout_size": holdout_size,
                     "backtest_parameters": backtest_parameters,
                 },
-                dataset_id=payload.get("dataset_id"),
+                dataset_id=dataset_id or payload.get("dataset_id"),
                 provider=payload.get("provider"),
             )
             experiment["evaluation_mode"] = evaluation_mode
