@@ -27,6 +27,14 @@ The response compares mean fold return with (1) a simple, fully invested, long-o
 Every evaluation (including the holdout split size, when used) is saved to the experiment registry with strategy ID/version, resolved parameters, data fingerprint, walk-forward settings, results and trade ledger. User-supplied bars remain `unverified_user_supplied`; caller-supplied provider labels are not proof of provenance. This endpoint does not submit or authorize paper orders.
 
 
+## Persist and reuse a dataset
+
+- `POST /api/datasets` validates and persists caller-supplied OHLCV bars, manifest, quality assessment and SHA-256 fingerprint.
+- `GET /api/datasets` and `GET /api/datasets/{dataset_id}` list dataset metadata.
+- `GET /api/datasets/{dataset_id}/bars` retrieves stored bars.
+
+Stored user-supplied datasets remain unverified and cannot pass the paper-order provenance gate. A sweep can accept either `dataset_id` or inline `bars`; the two inputs are mutually exclusive, and metadata must match the stored dataset.
+
 ## Run a full registered-strategy sweep
 
 `POST /api/strategy-sweep` evaluates every registered strategy on the same symbol, timeframe, chronological development folds and optional untouched holdout. Optional per-strategy overrides are supplied under `strategy_parameters`, keyed by registered strategy ID. Unknown strategy groups are rejected.
