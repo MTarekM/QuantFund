@@ -248,3 +248,32 @@ def test_strategy_sweep_rejects_unknown_strategy_parameter_group(monkeypatch):
         "bars": bars_payload,
     })
     assert response.status_code == 422
+
+
+def test_failed_strategy_sweep_does_not_persist_partial_batch(monkeypatch):
+    from fastapi.testclient import TestClient
+    from quantfund import storage
+    from quantfund.api import main
+
+    monkeypatch.setattr(main, "store", storage.SQLiteStore("sqlite:///:memory:"))
+    frame = sample_bars(200)
+    bars_payload = [{
+        "timestamp": timestamp.isoformat(),
+        "Open": float(row.Open),
+        "High": float(row.High),
+        "Low": float(row.Low),
+        "Close": float(row.Close),
+        "Volume": float(row.Volume),
+    } for timestamp, row in frame.iterrows()]
+    client = TestClient(main.app)
+    response = client.post("/api/strategy-sweep", json={
+        "market": "US",
+        "symbol": "TEST",
+        "timeframe": "1d",
+        "train_size": 100,
+        "test_size": 40,
+        "backtest_parameters": {"risk_fraction": 2},
+        "bars": bars_payload,
+    })
+    assert response.status_code == 422
+    assert client.get("/api/experiments").json() == []
