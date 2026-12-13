@@ -1,8 +1,12 @@
+import hashlib
+import hmac
+import secrets
+import time
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from ..agents import AgentRegistry
@@ -37,12 +41,91 @@ def _dataset_summary(dataset: dict) -> dict:
     return {key: value for key, value in dataset.items() if key != "bars"}
 
 
+SESSION_COOKIE = "quantfund_session"
+SESSION_TTL_SECONDS = 8 * 60 * 60
+
+
+def _session_signature(timestamp: int) -> str:
+    secret = (settings.api_key or "").encode("utf-8")
+    message = f"quantfund-session:{timestamp}".encode("utf-8")
+    return hmac.new(secret, message, hashlib.sha256).hexdigest()
+
+
+def _request_is_authenticated(request: Request) -> bool:
+    secret = settings.api_key
+    if not secret:
+        return True
+    header_key = request.headers.get("X-API-Key", "")
+    if header_key and secrets.compare_digest(header_key, secret):
+        return True
+    token = request.cookies.get(SESSION_COOKIE, "")
+    try:
+        raw_timestamp, signature = token.split(".", 1)
+        timestamp = int(raw_timestamp)
+    except (ValueError, TypeError):
+        return False
+    now = int(time.time())
+    if timestamp > now + 60 or now - timestamp > SESSION_TTL_SECONDS:
+        return False
+    return secrets.compare_digest(signature, _session_signature(timestamp))
+
+
+@app.middleware("http")
+async def api_auth_middleware(request: Request, call_next):
+    if (
+        settings.api_key
+        and request.url.path.startswith("/api/")
+        and request.url.path not in {"/api/auth/status", "/api/auth/login"}
+        and not _request_is_authenticated(request)
+    ):
+        return JSONResponse(status_code=401, content={"detail": "Authentication required"})
+    return await call_next(request)
+
+
 app.mount("/static", StaticFiles(directory="web"), name="static")
 
 
 @app.get("/", include_in_schema=False)
 def dashboard():
     return FileResponse("web/index.html")
+
+
+@app.get("/api/auth/status")
+def auth_status(request: Request):
+    required = bool(settings.api_key)
+    return {
+        "auth_required": required,
+        "authenticated": _request_is_authenticated(request),
+        "session_ttl_seconds": SESSION_TTL_SECONDS if required else None,
+    }
+
+
+@app.post("/api/auth/login")
+def auth_login(payload: dict, request: Request, response: Response):
+    secret = settings.api_key
+    if not secret:
+        return {"auth_required": False, "authenticated": True}
+    supplied = payload.get("api_key")
+    if not isinstance(supplied, str) or not secrets.compare_digest(supplied, secret):
+        raise HTTPException(status_code=401, detail="Invalid API key")
+    timestamp = int(time.time())
+    token = f"{timestamp}.{_session_signature(timestamp)}"
+    response.set_cookie(
+        key=SESSION_COOKIE,
+        value=token,
+        max_age=SESSION_TTL_SECONDS,
+        httponly=True,
+        secure=request.url.scheme == "https",
+        samesite="lax",
+        path="/",
+    )
+    return {"auth_required": True, "authenticated": True, "expires_in_seconds": SESSION_TTL_SECONDS}
+
+
+@app.post("/api/auth/logout")
+def auth_logout(response: Response):
+    response.delete_cookie(key=SESSION_COOKIE, path="/")
+    return {"authenticated": False}
 
 
 @app.get("/health")
