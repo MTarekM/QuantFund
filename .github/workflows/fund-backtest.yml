@@ -1,0 +1,46 @@
+name: Agentic fund backtest
+
+# Runs the honest backtest of the agentic fund on daily bars from TradingView's anonymous feed.
+# Research only: nothing here can place an order or sign in to a broker.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "backend/quantfund/fund/**"
+      - ".github/workflows/fund-backtest.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install
+        run: |
+          pip install -e ".[ml]" "websocket-client>=1.6"
+      - name: Fetch daily bars (anonymous, no login)
+        run: |
+          python -m quantfund.fund.cli fetch --market indices --out data/indices
+          python -m quantfund.fund.cli fetch --market egx --out data/egx
+          python -m quantfund.fund.cli fetch --market us --out data/us
+          ls data/indices; ls data/egx | wc -l; ls data/us | wc -l
+      - name: Backtest
+        run: |
+          python -m quantfund.fund.cli backtest --egx data/egx --us data/us \
+            --indices data/indices --out reports/fund_backtest.md
+          cat reports/fund_backtest.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Prices since the 15 Oct 2026 fundamental snapshot (for its forward test)
+        run: python -m quantfund.fund.cli prices data/egx data/indices --after 2026-10-15
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fund-backtest
+          path: |
+            reports/
+            data/
