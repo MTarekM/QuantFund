@@ -17,7 +17,7 @@ import pandas as pd
 from ..agents.base import BaseAgent
 from .fundamental import rank_fundamentals
 from .strategy_rules import BB8_PARAMS, RSI2_PARAMS, bb8_signals, exit_indicators, rsi2_signals
-from .technical import V7_PARAMS, atr, egx_regime, v7_signals, v7_stop
+from .technical import V7_PARAMS, atr, egx_regime, ema, v7_signals, v7_stop
 
 LIMITS = {"max_positions": 3, "leverage": 1.0, "free_orders_per_month": 50,
           "liquidity_cap": 0.10, "dd_half": -0.08, "dd_pause": -0.15}
@@ -56,7 +56,29 @@ class RegimeAgent(BaseAgent):
             if len(reg) and last is not None else False
         return self.envelope({"market_switch_on": on,
                               "asof": str(pd.Timestamp(last).date()) if last is not None else None,
+                              "checks": regime_checks(context.get("egx30"), context.get("egx70ewi"),
+                                                      last),
                               "regime_series": reg})
+
+
+def regime_checks(egx30, egx70ewi, asof) -> list[str]:
+    """The three parts of the market switch on `asof`, in plain words, so the owner sees why."""
+    if egx30 is None or egx70ewi is None or egx30.empty or egx70ewi.empty or asof is None:
+        return ["Index data missing, so the switch stays off."]
+    b, m = egx70ewi["close"].loc[:asof], egx30["close"].loc[:asof]
+    if len(b) < 50 or len(m) < 21:
+        return ["Too little index history, so the switch stays off."]
+    e20, e50 = ema(b, 20).iloc[-1], ema(b, 50).iloc[-1]
+    r20 = 100 * (m.iloc[-1] / m.iloc[-21] - 1)
+
+    def mark(ok):
+        return "yes" if ok else "no"
+
+    last = b.iloc[-1]
+    gap20, gap50 = 100 * (last / e20 - 1), 100 * (last / e50 - 1)
+    return [f"EGX70 EWI {last:,.0f} above its EMA20 {e20:,.0f}: {mark(last > e20)} ({gap20:+.1f}%)",
+            f"EGX70 EWI above its EMA50 {e50:,.0f}: {mark(last > e50)} ({gap50:+.1f}%)",
+            f"EGX30 20-session return {r20:+.1f}%: {mark(r20 > 0)}"]
 
 
 class TechnicalScannerAgent(BaseAgent):
@@ -268,7 +290,7 @@ class ReportAgent(BaseAgent):
         switch = "ON" if r["market_switch_on"] else "OFF"
         lines = [f"# Fund plan for {r['asof']}", "",
                  f"EGX market switch: {switch}. Signals only: you place every order yourself.",
-                 "", "## Open positions"]
+                 *[f"- {c}" for c in r.get("regime_checks", [])], "", "## Open positions"]
         for p in r["exits"]:
             stop = f", stop {_f(p.get('stop'))}" if p.get("stop") else ""
             trail = " (trailing)" if p.get("trail_active") else ""
@@ -339,6 +361,7 @@ class FundCoordinator(BaseAgent):
         alloc = self.alloc.run({**ctx, "risk": risk, "candidates": recs,
                                 "positions": exits})["result"]
         result = {"asof": reg["asof"], "market_switch_on": reg["market_switch_on"], "mix": MIX,
+                  "regime_checks": reg["checks"],
                   "exits": exits, "entries": alloc["suggested_entries"], "candidates": recs,
                   "risk": risk,
                   "fundamental_top": ranking.head(15).to_dict("records") if len(ranking) else []}
