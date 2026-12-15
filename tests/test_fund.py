@@ -178,6 +178,7 @@ def test_agents_are_signal_only_and_respect_limits():
                                  "egx70ewi": regime_idx, "capital": 100_000})
     assert out["execution_authority"] == "none"
     assert len(out["result"]["entries"]) <= 3 and "Signals only" in out["result"]["report"]
+    assert "EGX30 20-session return" in out["result"]["report"]
 
 
 def test_exit_agent_stops_trail_and_time_exit():
